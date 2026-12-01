@@ -1,0 +1,19 @@
+# ----------------------------------------------------------------------------
+#  Author       : Deepak
+#  Designation  : Sr. VLSI Engineer
+#  Organization : NIELIT CoE
+# ----------------------------------------------------------------------------
+# Supplementary DRC check for SCL C1D (project file; the PDK deck is not changed).
+# The SCL digital reference document (p.33) has a mandatory rule that the shipped KLayout deck
+# does not check: "Placement of Via over contact and over poly is not allowed" (deck rule 9.4.1
+# only checks the 1.2 um separation, which ignores a via lying on top of poly).
+# Run by silicon_token_gds.py (copy of design 56 scripts/drc_supplement.drc):  klayout -b -r drc_supplement.drc -rd input=<gds> -rd top_cell=<top> -rd report1=<lyrdb>
+source($input, $top_cell)
+report("SCL C1D supplementary checks (PDK document rules not in the deck)", $report1)
+deep
+ignore  = input(999, 0)          # SCL ignore_drc areas (Silicon No. block, frame logo), as in the SCL deck
+poly    = input(4, 0) - ignore
+contact = input(7, 0) - ignore
+via     = input(9, 0) - ignore
+via.overlapping(poly).output("SUPP_VIA_OVER_POLY", "via1 over poly (PDK document p.33, mandatory; not in the SCL deck)")
+via.overlapping(contact).output("SUPP_VIA_OVER_CONTACT", "via1 over contact (PDK document p.33, mandatory)")

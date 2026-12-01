@@ -1,0 +1,722 @@
+#!/usr/bin/env python3
+# ----------------------------------------------------------------------------
+#  Author       : Deepak
+#  Designation  : Sr. VLSI Engineer
+#  Organization : NIELIT CoE
+# ----------------------------------------------------------------------------
+"""silicon_token_gds_gui.py - easy front end for silicon_token_gds.py (Silicon No. block + tapeout files).
+
+  python3 silicon_token_gds_gui.py [design_dir]          window (Tk): pick the design folder, check the
+                                                         prefilled values, press "Run tapeout"
+  python3 silicon_token_gds_gui.py --text [design_dir]   the same as questions in the terminal (no display needed)
+  --no-install                                          do not install missing dependencies at start-up
+Portable: unzip the folder anywhere; the first start checks the dependencies and installs what is missing
+(check_deps.sh --install); the PDK is found in $PDK_ROOT or ~/pdk/*/open_pdks (see check_deps.sh).
+
+Prefilled from the design folder (nothing has to be typed for design 56):
+  Silicon No. block   OSxxxx.gds in the design root           Silicon No.  its file name / the requisition form
+  requisition form    Silicon_Number_Requisition*.docx        design name  last run, Makefile DESIGN_NAME, folder name
+  chip GDS            step10_gdsii/results/chip_top_with_padframe.gds
+  date / version      today / last run (v0 first)             PDK          $PDK_ROOT or found in ~/pdk/*/open_pdks
+The values of each run are saved in <design>/step14_tapeout/tapeout_settings.json and loaded next time.
+The window only builds and runs the normal command line of silicon_token_gds.py (shown with "Show command").
+"""
+import datetime
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "silicon_token_gds.py")
+CHECK = os.path.join(HERE, "check_deps.sh")
+
+
+def find_pdk_root():
+    """The SCL C1D PDK (open_pdks folder with sclc1d/): $PDK_ROOT, then the usual places (same search as check_deps.sh)."""
+    env = os.environ.get("PDK_ROOT", "")
+    if env and os.path.isdir(os.path.join(env, "sclc1d")):
+        return os.path.abspath(env)
+    home = os.path.expanduser("~")
+    for pat in (os.path.join(home, "pdk", "*", "open_pdks"), "/opt/pdk/*/open_pdks",
+                os.path.join(HERE, "..", "pdk", "*", "open_pdks"), os.path.join(HERE, "pdk", "*", "open_pdks"),
+                os.path.join(home, "*", "open_pdks"), os.path.join(home, "pdk", "open_pdks")):
+        for c in sorted(glob.glob(pat)):
+            if os.path.isdir(os.path.join(c, "sclc1d")):
+                return os.path.realpath(c)
+    return env or os.path.join(home, "pdk", "scl_c1d_17092026", "open_pdks")
+
+
+DEFAULT_PDK = find_pdk_root()
+SETTINGS = "tapeout_settings.json"
+IS_WSL = "microsoft" in os.uname().release.lower()
+
+# key, label, kind (dir / gds / docx / text / choice), help
+FIELDS = [
+    ("design_dir", "Design folder", "dir", "design root (holds step10_gdsii, the Silicon No. GDS, ...)"),
+    ("token_gds", "Silicon No. GDS block", "gds", "OSxxxx.gds as received from echiphub - used unchanged"),
+    ("silicon_no", "Silicon No.", "text", "OS0001 ... OS9999 = top cell name and first part of the file names"),
+    ("design_name", "Design name (file names)", "text", "letters, digits, '-' (no '_', no spaces)"),
+    ("version", "Version", "text", "v0 = first submission, v1, v2 ... after a revision request"),
+    ("date", "Date (ddmmyyyy)", "text", "date in the file names (last package, else today)"),
+    ("chip_gds", "Chip GDS (in pad frame)", "gds", "output of make padframe"),
+    ("requisition", "Requisition form (.docx)", "docx", "optional: cross-check of the Silicon No."),
+    ("pdk_root", "PDK_ROOT (open_pdks)", "dir", "SCL C1D PDK"),
+    ("out_dir", "Output folder", "dir", "default <design>/step14_tapeout"),
+    ("place", "Block position", "text", "auto, or X,Y in um (lower-left corner)"),
+    ("logo_999", "Layer 999 over SCL logo", "choice", "auto = only if the frame logo has none (SCL frames have one)"),
+    ("deliverable", "Deliverables (form section 7)", "deliv", "20+20 = 20 dies + 20 COB packages (usual), 40-dies, 40-packages"),
+    ("signature", "Signature image", "img", "for the signed tapeout form PDF (signature.jpeg in the design or tool folder)"),
+]
+
+
+# ------------------------------------------------------------------------------------------- prefill logic
+def camel(folder):
+    """56_matrix_vector_engine -> MatrixVectorEngine, 86_i2c_master -> I2cMaster"""
+    name = re.sub(r"^\d+_", "", os.path.basename(os.path.normpath(folder)))
+    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[_\s-]+", name) if p)
+
+
+def read_requisition(path):
+    try:
+        xml = zipfile.ZipFile(path).read("word/document.xml").decode("utf-8", "ignore")
+    except Exception:
+        return {}
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", xml))
+    get = lambda rx: (re.search(rx, text).group(1).strip() if re.search(rx, text) else "")
+    return dict(silicon_no=get(r"Silicon Number issued\s*:\s*(OS\s*\d{4})").replace(" ", ""),
+                requisition_no=get(r"Requisition No\.\s*:\s*([A-Za-z0-9/._-]+)"),
+                title=get(r"Design Name\s*:\s*(.+?)\s+\d+\.\s*Type of Design"),
+                design_type=get(r"Type of Design\s*:\s*(\w+)"))
+
+
+def makefile_var(design_dir, var):
+    mk = os.path.join(design_dir, "Makefile")
+    if os.path.isfile(mk):
+        m = re.search(rf"^{var}\s*\??=\s*(\S+)", open(mk, errors="ignore").read(), re.M)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def flow_status(design_dir):
+    out = []
+    for what, rel, rx in (("core DRC (step 11)", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS"),
+                          ("core LVS (step 12)", "step12_lvs/reports/lvs_status.txt", r"PASS"),
+                          ("pad frame (make padframe)", "step10_gdsii/logs/padframe.status", r"^PASS")):
+        p = os.path.join(design_dir, rel)
+        if not os.path.isfile(p):
+            out.append((what, "missing"))
+        else:
+            out.append((what, "PASS" if re.search(rx, open(p, errors="ignore").read(), re.M) else "FAIL"))
+    return out
+
+
+def last_result(out_dir):
+    log = os.path.join(out_dir, "logs", "tapeout.log")
+    if os.path.isfile(log):
+        lines = [l for l in open(log, errors="ignore") if l.startswith("TAPEOUT PACKAGE")]
+        if lines:
+            t = datetime.datetime.fromtimestamp(os.path.getmtime(log)).strftime("%d-%m-%Y %H:%M")
+            return f"{lines[-1].strip()}  ({t})"
+    return "no run yet"
+
+
+def last_run_date(out_dir):
+    """ddmmyyyy of the last package (keeps the file names of a package that is already in the echiphub form)"""
+    try:
+        base = json.load(open(os.path.join(out_dir, "reports", "integration_report.json"))).get("base", "")
+        m = re.search(r"_(\d{8})_v\d+$", base)
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+
+def last_deliverable(out_dir):
+    try:
+        return json.load(open(os.path.join(out_dir, "reports", "integration_report.json"))).get("deliverable") or ""
+    except Exception:
+        return ""
+
+
+def prefill(design_dir):
+    d = os.path.abspath(os.path.expanduser(design_dir))
+    out_dir = os.path.join(d, "step14_tapeout")
+    saved = {}
+    sp = os.path.join(out_dir, SETTINGS)
+    if os.path.isfile(sp):
+        try:
+            saved = json.load(open(sp))
+        except Exception:
+            saved = {}
+    # settings saved on another machine or before the design folder was moved/copied: paths that were inside the
+    # old design folder are moved to this one; paths that do not exist here (other laptop) fall back to the prefill
+    old_d = saved.get("design_dir", "")
+    if old_d and old_d != d:
+        for k, val in list(saved.items()):
+            if isinstance(val, str) and (val == old_d or val.startswith(old_d + os.sep)):
+                saved[k] = d + val[len(old_d):]
+    if saved.get("pdk_root") and not os.path.isdir(os.path.join(saved["pdk_root"], "sclc1d")):
+        saved.pop("pdk_root")
+    keep = lambda k, default: saved.get(k) if saved.get(k) and (not str(saved.get(k)).startswith("/")
+                                                                  or os.path.exists(saved.get(k))) else default
+    tokens = sorted(glob.glob(os.path.join(d, "OS[0-9][0-9][0-9][0-9].gds")))
+    reqs = sorted(glob.glob(os.path.join(d, "Silicon_Number_Requisition*.docx")))
+    token = keep("token_gds", tokens[0] if tokens else "")
+    sn = re.sub(r"\.gds$", "", os.path.basename(token)) if token else ""
+    req = keep("requisition", next((r for r in reqs if sn and sn in r), reqs[0] if reqs else ""))
+    info = read_requisition(req) if req else {}
+    if not re.fullmatch(r"OS\d{4}", sn or ""):
+        sn = info.get("silicon_no", "")
+    v = dict(design_dir=d, token_gds=token, silicon_no=keep("silicon_no", sn),
+             design_name=keep("design_name", makefile_var(d, "DESIGN_NAME") or camel(d)),
+             version=keep("version", makefile_var(d, "TAPEOUT_VERSION") or "v0"),
+             date=last_run_date(out_dir) or datetime.date.today().strftime("%d%m%Y"),
+             chip_gds=keep("chip_gds", os.path.join(d, "step10_gdsii", "results", "chip_top_with_padframe.gds")),
+             requisition=req, pdk_root=keep("pdk_root", DEFAULT_PDK), out_dir=keep("out_dir", out_dir),
+             place=keep("place", "auto"), logo_999=keep("logo_999", "auto"),
+             deliverable=keep("deliverable", last_deliverable(out_dir)),
+             signature=keep("signature", next((p for f in (d, HERE) for p in
+                                                (os.path.join(f, "signature." + e) for e in ("jpeg", "jpg", "png"))
+                                                if os.path.isfile(p)), "")),
+             skip_drc=False, force=False)
+    return v, info
+
+
+def validate(v):
+    err, warn = [], []
+    for k in ("design_dir", "out_dir", "pdk_root"):
+        if k != "out_dir" and not os.path.isdir(v[k]):
+            err.append(f"{k}: folder not found: {v[k]}")
+    for k in ("token_gds", "chip_gds"):
+        if not os.path.isfile(v[k]):
+            err.append(f"{k}: file not found: {v[k] or '(empty)'}")
+    if v.get("signature") and not os.path.isfile(v["signature"]):
+        err.append(f"signature: file not found: {v['signature']}")
+    if v.get("deliverable") not in ("", None, "20+20", "40-dies", "40-packages"):
+        err.append("Deliverables: 20+20, 40-dies or 40-packages")
+    if not os.path.isfile(os.path.join(v["out_dir"], "project_info.json")):
+        warn.append("Project information (form section 2) not written yet - press 'Project info (sec. 2)'")
+    if not v.get("deliverable"):
+        warn.append("Deliverables (form section 7) not chosen - the signed form will show no ticked box")
+    if v["requisition"] and not os.path.isfile(v["requisition"]):
+        err.append(f"requisition: file not found: {v['requisition']}")
+    if not re.fullmatch(r"OS\d{4}", v["silicon_no"]):
+        err.append("Silicon No. must look like OS0162")
+    if not re.fullmatch(r"[A-Za-z0-9-]+", v["design_name"]):
+        err.append("Design name: letters, digits and '-' only (the '_' separates the parts of the file name)")
+    if not re.fullmatch(r"v\d+", v["version"]):
+        err.append("Version must be v0, v1, ...")
+    try:
+        datetime.datetime.strptime(v["date"], "%d%m%Y")
+    except ValueError:
+        err.append("Date must be ddmmyyyy, e.g. 21112026")
+    if v["place"] != "auto" and not re.fullmatch(r"\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*", v["place"]):
+        err.append("Block position: auto or X,Y (um)")
+    if v["token_gds"] and v["silicon_no"] and os.path.basename(v["token_gds"]) != v["silicon_no"] + ".gds":
+        warn.append(f"block file {os.path.basename(v['token_gds'])} does not match Silicon No. {v['silicon_no']}")
+    return err, warn
+
+
+def effective_out(v):
+    """test runs (no DRC) write to <out_dir>/test_run, so the real submission/ is never emptied"""
+    return os.path.join(v["out_dir"], "test_run") if v.get("skip_drc") else v["out_dir"]
+
+
+def build_cmd(v):
+    cmd = [sys.executable, TOOL, "--design-dir", v["design_dir"], "--token-gds", v["token_gds"],
+           "--silicon-no", v["silicon_no"], "--design-name", v["design_name"], "--version", v["version"],
+           "--date", v["date"], "--chip-gds", v["chip_gds"], "--pdk-root", v["pdk_root"],
+           "--place", v["place"].replace(" ", ""), "--logo-999", v["logo_999"], "--out-dir", effective_out(v)]
+    if v["requisition"]:
+        cmd += ["--requisition", v["requisition"]]
+    if v.get("deliverable"):
+        cmd += ["--deliverable", v["deliverable"]]
+    if v.get("signature"):
+        cmd += ["--signature", v["signature"]]
+    if v.get("skip_drc"):
+        cmd.append("--skip-drc")
+    if v.get("force"):
+        cmd.append("--force")
+    return cmd
+
+
+def save_settings(v):
+    os.makedirs(v["out_dir"], exist_ok=True)
+    keep = {k: v[k] for k in v if k not in ("skip_drc", "force", "date")}
+    keep["saved"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    json.dump(keep, open(os.path.join(v["out_dir"], SETTINGS), "w"), indent=1)
+
+
+def open_path(path):
+    """open a folder or file with the desktop (Windows Explorer under WSL)."""
+    try:
+        if IS_WSL and shutil.which("explorer.exe"):
+            win = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True).stdout.strip()
+            subprocess.Popen(["explorer.exe", win])
+        elif shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", path])
+        else:
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def result_files(out_dir):
+    sub = os.path.join(out_dir, "submission")
+    gds = sorted(glob.glob(os.path.join(sub, "*.gds")))
+    gds = gds or sorted(glob.glob(os.path.join(out_dir, "results", "*.gds")))
+    db = sorted(glob.glob(os.path.join(out_dir, "results", "*_drc.lyrdb")))
+    return (gds[-1] if gds else None), (db[-1] if db else None)
+
+
+# ------------------------------------------------------------------------------------------- text mode
+def text_mode(design_dir):
+    print("SCL tapeout - Silicon No. block + submission files (press Enter to keep the value in [ ])\n")
+    d = design_dir or input(f"Design folder [{os.getcwd()}]: ").strip() or os.getcwd()
+    v, info = prefill(d)
+    if info:
+        print(f"  requisition form: Silicon No. {info.get('silicon_no')}, Requisition No. {info.get('requisition_no')}")
+    for what, st in flow_status(v["design_dir"]):
+        print(f"  {what:28s} {st}")
+    print(f"  last tapeout run: {last_result(v['out_dir'])}\n")
+    for key, label, kind, hlp in FIELDS[1:]:
+        ans = input(f"{label} [{v[key]}]: ").strip()
+        if ans:
+            v[key] = os.path.abspath(os.path.expanduser(ans)) if kind in ("dir", "gds", "docx", "img") else ans
+    v["skip_drc"] = input("Test run without DRC? [n]: ").strip().lower().startswith("y")
+    err, warn = validate(v)
+    for w in warn:
+        print("WARNING:", w)
+    if err:
+        for e in err:
+            print("ERROR:", e)
+        return 2
+    cmd = build_cmd(v)
+    print("\nCommand:\n  " + " ".join(shlex.quote(c) for c in cmd) + "\n")
+    if input("Run now? [Y/n]: ").strip().lower().startswith("n"):
+        return 0
+    save_settings(v)
+    os.makedirs(effective_out(v), exist_ok=True)
+    return subprocess.call(cmd, cwd=effective_out(v))
+
+
+# ------------------------------------------------------------------------------------------- window
+def gui(design_dir):
+    import queue
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+    from tkinter.scrolledtext import ScrolledText
+
+    root = tk.Tk()
+    root.title("SCL Tapeout - Silicon No. block + submission files")
+    root.geometry("1180x860")
+    style = ttk.Style()
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    vars_ = {k: tk.StringVar() for k, *_ in FIELDS}
+    entries = {}
+    skip_drc, force = tk.BooleanVar(value=False), tk.BooleanVar(value=False)
+    info_var, status_var = tk.StringVar(), tk.StringVar(value="Pick the design folder.")
+    state = {"proc": None, "start": None, "q": queue.Queue()}
+
+    def values():
+        v = {k: vars_[k].get().strip() for k in vars_}
+        v["skip_drc"], v["force"] = skip_drc.get(), force.get()
+        return v
+
+    def load(d):
+        if not d or not os.path.isdir(d):
+            return
+        v, info = prefill(d)
+        for k in vars_:
+            vars_[k].set(v[k])
+        lines = []
+        if info:
+            lines.append(f"Requisition form: Silicon No. {info.get('silicon_no') or '?'},  Requisition No. "
+                         f"{info.get('requisition_no') or '?'},  type {info.get('design_type') or '?'}")
+            if info.get("title"):
+                lines.append(f"Design title: {info['title']}")
+        else:
+            lines.append("Requisition form: not found (optional)")
+        lines.append("Flow status: " + ",  ".join(f"{w} {s}" for w, s in flow_status(v["design_dir"])))
+        pi = os.path.join(v["out_dir"], "project_info.json")
+        lines.append("Last tapeout run: " + last_result(v["out_dir"]) + "     Project info (form section 2): "
+                     + ("present" if os.path.isfile(pi) else "missing - press 'Project info (sec. 2)'"))
+        info_var.set("\n".join(lines))
+        status_var.set("Values prefilled - check them, then press Run tapeout.")
+        for ms in (50, 600):
+            root.after(ms, lambda: [e.xview_moveto(1.0) for e in entries.values()])
+
+    # ---- form
+    frm = ttk.LabelFrame(root, text=" Inputs (prefilled from the design folder) ", padding=8)
+    frm.pack(fill="x", padx=10, pady=(10, 4))
+    for r, (key, label, kind, hlp) in enumerate(FIELDS):
+        ttk.Label(frm, text=label).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
+        if kind in ("choice", "deliv"):
+            vals = ("auto", "on", "off") if kind == "choice" else ("20+20", "40-dies", "40-packages", "")
+            w = ttk.Combobox(frm, textvariable=vars_[key], values=vals, state="readonly", width=14)
+            w.grid(row=r, column=1, sticky="w", pady=2)
+        else:
+            w = ttk.Entry(frm, textvariable=vars_[key], width=88)
+            w.grid(row=r, column=1, sticky="we", pady=2)
+            entries[key] = w
+        if kind in ("dir", "gds", "docx", "img"):
+            def browse(k=key, kd=kind):
+                start = vars_[k].get() or vars_["design_dir"].get() or os.path.expanduser("~")
+                start = start if os.path.isdir(start) else os.path.dirname(start)
+                if kd == "dir":
+                    p = filedialog.askdirectory(initialdir=start)
+                else:
+                    ft = {"gds": [("GDSII", "*.gds")], "docx": [("Word", "*.docx")],
+                          "img": [("images", "*.jpeg *.jpg *.png")]}[kd]
+                    p = filedialog.askopenfilename(initialdir=start, filetypes=ft + [("all", "*")])
+                if p:
+                    vars_[k].set(p)
+                    if k == "design_dir":
+                        load(p)
+            ttk.Button(frm, text="Browse...", command=browse).grid(row=r, column=2, padx=4)
+        ttk.Label(frm, text=hlp, foreground="#666").grid(row=r, column=3, sticky="w")
+    frm.columnconfigure(1, weight=1)
+    opt = ttk.Frame(frm)
+    opt.grid(row=len(FIELDS), column=0, columnspan=4, sticky="w", pady=(6, 0))
+    ttk.Checkbutton(opt, text="Test run (no DRC; writes to step14_tapeout/test_run)", variable=skip_drc).pack(side="left")
+    ttk.Checkbutton(opt, text="Force (ignore missing flow status files)", variable=force).pack(side="left", padx=20)
+    ttk.Button(opt, text="Reload values", command=lambda: load(vars_["design_dir"].get())).pack(side="left", padx=20)
+
+    ttk.Label(root, textvariable=info_var, justify="left", foreground="#1f3d7a", padding=(12, 2)).pack(fill="x")
+
+    # ---- buttons
+    bar = ttk.Frame(root, padding=(10, 4))
+    bar.pack(fill="x")
+
+    def append(text):
+        tag = ("pass" if "[PASS" in text or "[ OK ]" in text or "PACKAGE: PASS" in text or "DEPENDENCY CHECK: PASS" in text else
+               "fail" if "FAIL" in text or "ERROR" in text or "Traceback" in text else
+               "warn" if "[WARN" in text else "action" if "[ACTION" in text else
+               "head" if text.startswith("==") else None)
+        log.insert("end", text, tag)
+        log.see("end")
+
+    def stream(cmd, cwd, title):
+        if state["proc"]:
+            messagebox.showinfo("Busy", "A run is still going on.")
+            return
+        log.delete("1.0", "end")
+        append(f"$ {' '.join(shlex.quote(c) for c in cmd)}\n\n")
+        try:
+            p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        except OSError as e:
+            append(f"ERROR: {e}\n")
+            return
+        state["proc"], state["start"], state["title"] = p, time.time(), title
+
+        def reader():
+            for line in p.stdout:
+                state["q"].put(line)
+            p.wait()
+            state["q"].put(None)
+        threading.Thread(target=reader, daemon=True).start()
+
+    def poll():
+        try:
+            while True:
+                line = state["q"].get_nowait()
+                if line is None:
+                    p = state["proc"]
+                    rc = p.returncode
+                    state["proc"] = None
+                    txt = log.get("1.0", "end")
+                    verdict = next((l.strip() for l in reversed(txt.splitlines())
+                                    if l.strip().startswith(("TAPEOUT PACKAGE", "DEPENDENCY CHECK", "NEXT:",
+                                                             "ALL STAGES DONE"))), f"exit code {rc}")
+                    if state["title"] == "Tapeout" and rc == 3:
+                        verdict = "REFUSED - the echiphub form is already filled for this version (see the log)"
+                    status_var.set(f"{state['title']} finished: {verdict}")
+                    load(vars_["design_dir"].get()) if state["title"] in ("Tapeout", "Documents") else None
+                    if not os.environ.get("STG_GUI_AUTORUN") and state["title"] != "Status":
+                        (messagebox.showinfo if rc == 0 else messagebox.showwarning)(state["title"], verdict)
+                    break
+                append(line)
+        except queue.Empty:
+            pass
+        if state["proc"]:
+            el = int(time.time() - state["start"])
+            last = log.get("end-2l", "end-1c").strip()
+            hint = "  (the SCL DRC deck takes about 4 minutes)" if "== 4 DRC" in log.get("1.0", "end") and \
+                "== 5 MD5" not in log.get("1.0", "end") else ""
+            status_var.set(f"{state['title']} running ... {el // 60}:{el % 60:02d}{hint}")
+        root.after(150, poll)
+
+    def run_tapeout():
+        v = values()
+        err, warn = validate(v)
+        if err:
+            messagebox.showerror("Please correct", "\n".join(err))
+            return
+        if warn and not messagebox.askyesno("Please check", "\n".join(warn) + "\n\nContinue anyway?"):
+            return
+        names = f"{v['silicon_no']}_{v['design_name']}_{v['date']}_{v['version']}"
+        out = effective_out(v)
+        sub = os.path.join(out, "submission")
+        old = sorted(os.listdir(sub)) if os.path.isdir(sub) else []
+        msg = (f"TEST RUN without DRC into\n  {out}\n(the real submission/ folder is not touched)" if v["skip_drc"] else
+               f"Build the tapeout files\n\n  {names}.gds\n  {names}_drc.txt\n  {names}_md5.txt\n\n"
+               f"in {out}/submission ?\n(about 5 minutes with the DRC)")
+        if old and not v["skip_drc"]:
+            msg += ("\n\nsubmission/ already holds:\n  " + "\n  ".join(old) +
+                    "\nThey will be REPLACED (new GDS = new md5; upload all 3 new files together).")
+        if not messagebox.askyesno("Run tapeout", msg):
+            return
+        save_settings(v)
+        os.makedirs(out, exist_ok=True)
+        stream(build_cmd(v), out, "Tapeout")
+
+    def check_deps():
+        stream(["bash", CHECK], HERE, "Dependency check")
+
+    def stop():
+        if state["proc"] and messagebox.askyesno("Stop", "Stop the running job?"):
+            state["proc"].terminate()
+
+    def show_cmd():
+        v = values()
+        c = " ".join(shlex.quote(x) for x in build_cmd(v))
+        root.clipboard_clear()
+        root.clipboard_append(c)
+        log.delete("1.0", "end")
+        append("Command (copied to the clipboard):\n\n" + c.replace(" --", " \\\n    --") + "\n")
+
+    def show_file(rel, title):
+        p = os.path.join(vars_["out_dir"].get(), rel)
+        if not os.path.isfile(p):
+            messagebox.showinfo(title, f"{p}\ndoes not exist yet - run the tapeout first.")
+            return
+        top = tk.Toplevel(root)
+        top.title(f"{title} - {p}")
+        top.geometry("1100x700")
+        t = ScrolledText(top, font=("DejaVu Sans Mono", 9), wrap="none")
+        t.pack(fill="both", expand=True)
+        t.insert("1.0", open(p, errors="ignore").read())
+        t.configure(state="disabled")
+
+    def open_submission():
+        p = os.path.join(vars_["out_dir"].get(), "submission")
+        if not os.path.isdir(p) or not os.listdir(p):
+            messagebox.showinfo("Submission", f"{p}\nis empty - run the tapeout (without 'Test run') first.")
+            return
+        if not open_path(p):
+            messagebox.showinfo("Submission folder", p)
+
+    def view_klayout():
+        gds, db = result_files(vars_["out_dir"].get())
+        if not gds:
+            messagebox.showinfo("KLayout", "No final GDS yet - run the tapeout first.")
+            return
+        lyp = os.path.join(vars_["pdk_root"].get(), "sclc1d", "libs.tech", "klayout", "tech", "scl_c1d.lyp")
+        cmd = ["klayout", gds] + (["-m", db] if db else []) + (["-l", lyp] if os.path.isfile(lyp) else [])
+        subprocess.Popen(cmd)
+
+    def open_requisition_pdf():
+        out = vars_["out_dir"].get()
+        found = sorted(glob.glob(os.path.join(out, "submission", "Tapeout_Submission_*_signed.pdf")))
+        if not found:
+            messagebox.showinfo("Signed tapeout form", "Not made yet: download Tapeout_Submission_<SN>.docx from "
+                                "echiphub after form section 9 into the design folder, then run the tapeout again.")
+        elif not open_path(found[-1]):
+            messagebox.showinfo("Signed tapeout form", found[-1])
+
+    def edit_project_info():
+        """form section 2: introduction, frequency, device application, workflow -> <out_dir>/project_info.json"""
+        out = vars_["out_dir"].get()
+        if not out:
+            messagebox.showinfo("Project information", "Pick the design folder first.")
+            return
+        path = os.path.join(out, "project_info.json")
+        try:
+            pi = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            pi = {"technology_node": "SCL 1.2 µm", "asic_type": "Digital", "introduction": "", "frequency": "",
+                  "device_application": "", "workflow": []}
+        top = tk.Toplevel(root)
+        top.title(f"Project information (tapeout form section 2) - {path}")
+        top.geometry("980x640")
+        ents = {}
+        for r, (k, lab) in enumerate((("technology_node", "Technology node"), ("asic_type", "ASIC type"),
+                                      ("frequency", "Frequency"), ("device_application", "Device application"))):
+            ttk.Label(top, text=lab).grid(row=r, column=0, sticky="w", padx=8, pady=3)
+            ents[k] = tk.StringVar(value=pi.get(k, ""))
+            ttk.Entry(top, textvariable=ents[k], width=60).grid(row=r, column=1, sticky="w", pady=3)
+        ttk.Label(top, text="Introduction").grid(row=4, column=0, sticky="nw", padx=8)
+        intro = ScrolledText(top, height=9, wrap="word")
+        intro.grid(row=4, column=1, sticky="nsew", pady=3, padx=(0, 8))
+        intro.insert("1.0", pi.get("introduction", ""))
+        ttk.Label(top, text="Workflow\n(one step per line)").grid(row=5, column=0, sticky="nw", padx=8)
+        wf = ScrolledText(top, height=12, wrap="word")
+        wf.grid(row=5, column=1, sticky="nsew", pady=3, padx=(0, 8))
+        wf.insert("1.0", "\n".join(pi.get("workflow", [])))
+        top.columnconfigure(1, weight=1)
+        top.rowconfigure(4, weight=1)
+        top.rowconfigure(5, weight=1)
+
+        def save():
+            pi.update({k: v.get().strip() for k, v in ents.items()})
+            pi["introduction"] = intro.get("1.0", "end").strip()
+            pi["workflow"] = [re.sub(r"^\s*\d+[.)]\s*", "", l).strip() for l in wf.get("1.0", "end").splitlines() if l.strip()]
+            os.makedirs(out, exist_ok=True)
+            json.dump(pi, open(path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+            status_var.set(f"saved {path}")
+            top.destroy()
+        ttk.Button(top, text="Save", command=save).grid(row=6, column=1, sticky="e", padx=8, pady=8)
+
+    def open_form_pdf():
+        out = vars_["out_dir"].get()
+        found = sorted(glob.glob(os.path.join(out, "submission", "supporting", "*_tapeout_form.pdf"))) or \
+            sorted(glob.glob(os.path.join(out, "results", "*_tapeout_form.pdf")))
+        if not found:
+            messagebox.showinfo("Signed form", "No signed form yet - run the tapeout (with a signature image) first.")
+        elif not open_path(found[-1]):
+            messagebox.showinfo("Signed form", found[-1])
+
+    def drc_report():
+        out = vars_["out_dir"].get()
+        found = sorted(glob.glob(os.path.join(out, "submission", "*_drc.txt"))) or \
+            sorted(glob.glob(os.path.join(out, "results", "*_drc.txt")))
+        show_file(os.path.relpath(found[-1], out) if found else os.path.join("results", "(no _drc.txt)"), "DRC report")
+
+    bar2 = ttk.Frame(root, padding=(10, 0, 10, 4))
+    bar2.pack(fill="x", after=bar)
+    def show_status():
+        v = values()
+        if not v["design_dir"]:
+            messagebox.showinfo("Status", "Pick the design folder first.")
+            return
+        stream([sys.executable, TOOL, "--design-dir", v["design_dir"], "--out-dir", v["out_dir"],
+                "--pdk-root", v["pdk_root"], "--status"], HERE, "Status")
+
+    def form_only_run():
+        v = values()
+        if not os.path.isfile(os.path.join(v["out_dir"], "reports", "integration_report.json")):
+            messagebox.showinfo("Documents", "Run the tapeout first.")
+            return
+        cmd = [sys.executable, TOOL, "--design-dir", v["design_dir"], "--out-dir", v["out_dir"], "--form-only"]
+        if v.get("deliverable"):
+            cmd += ["--deliverable", v["deliverable"]]
+        if v.get("signature"):
+            cmd += ["--signature", v["signature"]]
+        stream(cmd, HERE, "Documents")
+
+    def open_report():
+        found = sorted(glob.glob(os.path.join(vars_["out_dir"].get(), "reports", "TAPEOUT_REPORT_*.pdf")))
+        if not found:
+            messagebox.showinfo("Tapeout report", "No report yet - run the tapeout first.")
+        elif not open_path(found[-1]):
+            messagebox.showinfo("Tapeout report", found[-1])
+
+    for text, cmd in (("Check dependencies", check_deps), ("Status", show_status),
+                      ("Project info (sec. 2)", edit_project_info),
+                      ("Run tapeout", run_tapeout), ("Remake documents", form_only_run), ("Stop", stop),
+                      ("Show command", show_cmd)):
+        ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=3)
+    ttk.Label(bar2, text="Results:").pack(side="left", padx=(3, 6))
+    for text, cmd in (("Checklist", lambda: show_file(os.path.join("reports", "tapeout_checklist.md"), "Checklist")),
+                      ("Form prefill", lambda: show_file(os.path.join("reports", "tapeout_form_prefill.txt"), "Form prefill")),
+                      ("DRC report", drc_report),
+                      ("Tapeout report", open_report),
+                      ("Form summary (PDF)", lambda: open_form_pdf()),
+                      ("Signed tapeout form", open_requisition_pdf),
+                      ("Open submission folder", open_submission), ("View in KLayout", view_klayout)):
+        ttk.Button(bar2, text=text, command=cmd).pack(side="left", padx=3)
+
+    # ---- log
+    log = ScrolledText(root, font=("DejaVu Sans Mono", 9), height=24, wrap="none")
+    log.pack(fill="both", expand=True, padx=10, pady=(2, 4))
+    for tag, col in (("pass", "#1a7f37"), ("fail", "#c62828"), ("warn", "#b26a00"), ("action", "#1f4fbf"),
+                     ("head", "#000000")):
+        log.tag_configure(tag, foreground=col)
+    log.tag_configure("head", font=("DejaVu Sans Mono", 9, "bold"))
+    ttk.Label(root, textvariable=status_var, relief="sunken", anchor="w", padding=(8, 3)).pack(fill="x", side="bottom")
+
+    log.insert("end", "1. Design folder: Browse... (or start with:  python3 silicon_token_gds_gui.py <design folder>)\n"
+                      "2. Check the prefilled values (blue text: requisition form and flow status)\n"
+                      "3. Check dependencies (first time on a machine), then Run tapeout\n"
+                      "4. Enter the form values (Form prefill) on echiphub; after section 9 download\n"
+                      "   Tapeout_Submission_<SN>.docx into the design folder and press 'Remake documents' (signs it)\n"
+                      "5. Submit Final Design: upload the 4 files in submission/\n")
+    if design_dir:
+        vars_["design_dir"].set(os.path.abspath(design_dir))
+        load(design_dir)
+    if os.environ.get("STG_GUI_AUTORUN") == "deps":       # used for testing / screenshots
+        root.after(500, check_deps)
+    elif os.environ.get("STG_GUI_AUTORUN") == "run":      # full tapeout run without the confirmation dialogs (testing)
+        def autorun_full():
+            v = values()
+            err, _ = validate(v)
+            if err:
+                log.insert("end", "AUTORUN: " + "; ".join(err) + "\n", "fail")
+                return
+            save_settings(v)
+            os.makedirs(effective_out(v), exist_ok=True)
+            stream(build_cmd(v), effective_out(v), "Tapeout")
+        root.after(800, autorun_full)
+    elif os.environ.get("STG_GUI_AUTORUN") == "test":     # test run without DRC (writes only to .../test_run)
+        def autotest():
+            skip_drc.set(True)
+            v = values()
+            os.makedirs(effective_out(v), exist_ok=True)
+            stream(build_cmd(v), effective_out(v), "Tapeout")
+        root.after(500, autotest)
+    root.after(150, poll)
+    root.mainloop()
+    return 0
+
+
+def ensure_dependencies():
+    """First start on a machine: check_deps.sh --quiet; if a program/module is missing, run the installer (downloads
+    KLayout, pip klayout, LaTeX, python3-tk; asks for the sudo password in this terminal). Skip with --no-install
+    or STG_NO_AUTO_INSTALL=1. A missing PDK cannot be downloaded (echiphub login) - only reported."""
+    if "--no-install" in sys.argv or os.environ.get("STG_NO_AUTO_INSTALL") == "1" or not os.path.isfile(CHECK):
+        return
+    env = dict(os.environ, PDK_ROOT=DEFAULT_PDK)
+    r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, env=env)
+    if r.returncode == 0:
+        return
+    print(r.stdout.strip())
+    if r.returncode == 1:
+        print("Installing the missing dependencies (one time on this machine; sudo password may be asked) ...")
+        subprocess.run(["bash", CHECK, "--install"], env=env)
+        r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, env=env)
+        print(r.stdout.strip())
+    if r.returncode == 3:
+        print("Set the PDK_ROOT field in the window (or export PDK_ROOT=<...>/open_pdks) before running the tapeout.")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    design = args[0] if args else ""
+    ensure_dependencies()
+    if "--text" in sys.argv:
+        return text_mode(design)
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("No display found - starting the terminal version (--text).")
+        return text_mode(design)
+    try:
+        import tkinter  # noqa: F401
+    except ImportError:
+        print("python3-tk is missing (sudo apt install python3-tk) - starting the terminal version (--text).")
+        return text_mode(design)
+    return gui(design)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

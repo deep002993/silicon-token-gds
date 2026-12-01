@@ -1,0 +1,10 @@
+# your own signature must never be committed (the tool searches signature.jpeg/.jpg/.png)
+signature.jpeg
+signature.jpg
+signature.png
+__pycache__/
+*.pyc
+# build outputs (published as GitHub release assets)
+dist/
+*.deb
+*.zip
