@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.6 (1 December 2026) |
+| Version | 2.7 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -199,6 +199,9 @@ This command opens the window and fills every field from the design folder (with
 
 ![The Silicon Token GDS window: inputs filled from the design folder, status lines in blue, buttons and the log](images/gui_main.png)
 
+**Text too small or too big?** Press **A+** or **A-** at the end of the row with *Test run* and *Force*
+(or Ctrl + / Ctrl -; Ctrl 0 goes back to the default 11 pt). The tool remembers your size.
+
 ### Step 3 — Check the values
 
 Read the fields from top to bottom. Usually you only check these:
@@ -350,6 +353,7 @@ The answer must be `... .gds: OK`.
 | Forms signed "Example" | Example signature used | Choose your own signature image |
 | "full run refused (exit 3)" | Form already downloaded | **Remake documents**, or version `v1` |
 | No window opens | No display / no Tk | Use `--text` mode |
+| Text too small or too big | Screen size | **A+** / **A-** (Ctrl + / Ctrl -) |
 
 Before you upload, tick every line:
 

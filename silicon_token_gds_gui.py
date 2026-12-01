@@ -400,6 +400,28 @@ def result_files(out_dir):
     return (gds[-1] if gds else None), (db[-1] if db else None)
 
 
+# ------------------------------------------------------------------------------------------- text size
+UI_SIZE_DEFAULT = 11                    # window text in pt (the system default is 10); the log uses one size less
+UI_SIZE_MIN, UI_SIZE_MAX = 8, 20
+UI_CONF = os.path.join(os.path.expanduser("~"), ".config", "silicon_token_gds", "gui.json")
+
+
+def load_ui_size():
+    try:
+        n = int(json.load(open(UI_CONF, encoding="utf-8")).get("font_size", UI_SIZE_DEFAULT))
+        return min(UI_SIZE_MAX, max(UI_SIZE_MIN, n))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return UI_SIZE_DEFAULT
+
+
+def save_ui_size(n):
+    try:
+        os.makedirs(os.path.dirname(UI_CONF), exist_ok=True)
+        json.dump({"font_size": n}, open(UI_CONF, "w", encoding="utf-8"))
+    except OSError:
+        pass
+
+
 # ------------------------------------------------------------------------------------------- text mode
 def text_mode(design_dir):
     print("SCL tapeout - Silicon No. block + submission files (press Enter to keep the value in [ ])\n")
@@ -437,6 +459,7 @@ def gui(design_dir):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     from tkinter.scrolledtext import ScrolledText
+    import tkinter.font as tkfont
 
     root = tk.Tk()
     root.title("SCL Tapeout - Silicon No. block + submission files")
@@ -448,6 +471,46 @@ def gui(design_dir):
         style.theme_use("clam")
     except tk.TclError:
         pass
+    # text size: every Tk named font follows one size (A- / A+ in the option row, Ctrl +/-/0); the log and lists use
+    # mono, one size smaller
+    ui = {"size": load_ui_size()}
+    mono = tkfont.Font(family="DejaVu Sans Mono", size=ui["size"] - 1)
+    mono_bold = tkfont.Font(family="DejaVu Sans Mono", size=ui["size"] - 1, weight="bold")
+    size_var = tk.StringVar()
+
+    def apply_size(n, save=True):
+        n = min(UI_SIZE_MAX, max(UI_SIZE_MIN, n))
+        ui["size"] = n
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont", "TkIconFont",
+                     "TkTooltipFont", "TkFixedFont"):
+            try:
+                tkfont.nametofont(name).configure(size=n)
+            except tk.TclError:
+                pass
+        try:
+            tkfont.nametofont("TkSmallCaptionFont").configure(size=n - 1)
+        except tk.TclError:
+            pass
+        mono.configure(size=n - 1)
+        mono_bold.configure(size=n - 1)
+        size_var.set(f"{n} pt")
+        if save:
+            save_ui_size(n)
+            root.after(50, fit_window)
+
+    def fit_window():
+        """window wide/tall enough for the inputs at this text size, never larger than the screen"""
+        root.update_idletasks()
+        sw, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
+        w = min(sw - 60, max(1180, int(1180 * ui["size"] / 10)))      # 1180 px at the old 10 pt, grows with the text
+        h = min(sh_ - 90, max(860, root.winfo_reqheight()))
+        root.geometry(f"{w}x{h}")
+
+    apply_size(ui["size"], save=False)
+    for seq, step in (("<Control-plus>", 1), ("<Control-equal>", 1), ("<Control-KP_Add>", 1),
+                      ("<Control-minus>", -1), ("<Control-KP_Subtract>", -1)):
+        root.bind_all(seq, lambda e, st=step: apply_size(ui["size"] + st))
+    root.bind_all("<Control-0>", lambda e: apply_size(UI_SIZE_DEFAULT))
     vars_ = {k: tk.StringVar() for k, *_ in FIELDS}
     entries = {}
     skip_drc, force = tk.BooleanVar(value=False), tk.BooleanVar(value=False)
@@ -500,7 +563,7 @@ def gui(design_dir):
         top.transient(root)
         ttk.Label(top, text=f"Files that can be '{label}' (best first; the usual place is listed first). "
                             "Double-click or press Use.", padding=(10, 8)).pack(anchor="w")
-        lst = tk.Listbox(top, width=120, height=min(14, max(4, len(cands))), font=("DejaVu Sans Mono", 9))
+        lst = tk.Listbox(top, width=120, height=min(14, max(4, len(cands))), font=mono)
         lst.pack(fill="both", expand=True, padx=10)
         for p, ok, verdict in cands:
             when = datetime.datetime.fromtimestamp(os.path.getmtime(p)).strftime("%d-%m-%Y %H:%M")
@@ -575,6 +638,10 @@ def gui(design_dir):
     ttk.Checkbutton(opt, text="Test run (no DRC; writes to step14_tapeout/test_run)", variable=skip_drc).pack(side="left")
     ttk.Checkbutton(opt, text="Force (go on when a DRC/LVS result does not say PASS)", variable=force).pack(side="left", padx=20)
     ttk.Button(opt, text="Reload values", command=lambda: load(vars_["design_dir"].get())).pack(side="left", padx=20)
+    ttk.Label(opt, text="Text size").pack(side="left", padx=(20, 4))
+    ttk.Button(opt, text="A-", width=3, command=lambda: apply_size(ui["size"] - 1)).pack(side="left")
+    ttk.Label(opt, textvariable=size_var, width=6, anchor="center").pack(side="left")
+    ttk.Button(opt, text="A+", width=3, command=lambda: apply_size(ui["size"] + 1)).pack(side="left")
 
     ttk.Label(root, textvariable=info_var, justify="left", foreground="#1f3d7a", padding=(12, 2)).pack(fill="x")
 
@@ -687,7 +754,7 @@ def gui(design_dir):
         top = tk.Toplevel(root)
         top.title(f"{title} - {p}")
         top.geometry("1100x700")
-        t = ScrolledText(top, font=("DejaVu Sans Mono", 9), wrap="none")
+        t = ScrolledText(top, font=mono, wrap="none")
         t.pack(fill="both", expand=True)
         t.insert("1.0", open(p, errors="ignore").read())
         t.configure(state="disabled")
@@ -821,12 +888,12 @@ def gui(design_dir):
         ttk.Button(bar2, text=text, command=cmd).pack(side="left", padx=3)
 
     # ---- log
-    log = ScrolledText(root, font=("DejaVu Sans Mono", 9), height=10, wrap="none")
+    log = ScrolledText(root, font=mono, height=10, wrap="none")
     log.pack(fill="both", expand=True, padx=10, pady=(2, 4))
     for tag, col in (("pass", "#1a7f37"), ("fail", "#c62828"), ("warn", "#b26a00"), ("action", "#1f4fbf"),
                      ("head", "#000000")):
         log.tag_configure(tag, foreground=col)
-    log.tag_configure("head", font=("DejaVu Sans Mono", 9, "bold"))
+    log.tag_configure("head", font=mono_bold)
     ttk.Label(root, textvariable=status_var, relief="sunken", anchor="w", padding=(8, 3)).pack(fill="x", side="bottom")
 
     log.insert("end", "1. Design folder: Browse... (or start with:  python3 silicon_token_gds_gui.py <design folder>)\n"
@@ -851,6 +918,8 @@ def gui(design_dir):
             os.makedirs(effective_out(v), exist_ok=True)
             stream(build_cmd(v), effective_out(v), "Tapeout")
         root.after(800, autorun_full)
+    elif os.environ.get("STG_GUI_AUTORUN", "").startswith("size:"):     # set the text size like A-/A+ (testing)
+        root.after(700, lambda: apply_size(int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1]), save=False) or root.after(300, fit_window))
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("search:"):   # open one Search dialog (testing)
         root.after(900, lambda: search_dialog(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1]))
     elif os.environ.get("STG_GUI_AUTORUN") == "test":     # test run without DRC (writes only to .../test_run)
@@ -861,6 +930,7 @@ def gui(design_dir):
             stream(build_cmd(v), effective_out(v), "Tapeout")
         root.after(500, autotest)
     root.after(150, poll)
+    root.after(200, fit_window)
     root.mainloop()
     return 0
 
