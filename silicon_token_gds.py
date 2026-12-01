@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.3 (2026-12-01, portable)"
+TOOL_VERSION = "2.4 (2026-12-01, portable)"
 
 
 def find_pdk_root():
@@ -257,8 +257,9 @@ def preflight(a, run):
 
     # sign-off status of the design flow
     status_files = [("signoff_drc", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS", "core DRC (step 11)"),
-                    ("signoff_lvs", "step12_lvs/reports/lvs_status.txt", r"PASS", "core LVS (step 12)"),
-                    ("signoff_pf", "step10_gdsii/logs/padframe.status", r"^PASS", "pad-frame assembly (step 10)")]
+                    ("signoff_lvs", "step12_lvs/reports/lvs_status.txt", r"PASS", "core LVS (step 12)")]
+    # step10_gdsii/logs/padframe.status is not checked (owner, 2026-12-01): the pad frame itself is verified on the
+    # chip GDS (standard frame cell present and identical to the PDK frame)
     for cid, rel, rx, what in status_files:
         p = os.path.join(a.design_dir, rel)
         if os.path.isfile(p):
@@ -1562,8 +1563,7 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     rows.append(("DONE" if chk.returncode == 0 else "TODO", last.strip(), "bash check_deps.sh --install"))
     flow = []
     for what, rel, rx in (("DRC", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS"),
-                          ("LVS", "step12_lvs/reports/lvs_status.txt", r"PASS"),
-                          ("pad frame", "step10_gdsii/logs/padframe.status", r"^PASS")):
+                          ("LVS", "step12_lvs/reports/lvs_status.txt", r"PASS")):
         p = os.path.join(design_dir, rel)
         flow.append((what, os.path.isfile(p) and re.search(rx, open(p, errors="ignore").read(), re.M) is not None))
     rows.append(("DONE" if all(ok for _, ok in flow) else "TODO", ", ".join(f"{w} {'PASS' if ok else 'missing/FAIL'}"

@@ -142,7 +142,7 @@ The window fills every field from the design folder:
 
 It also shows:
 - the requisition data (Silicon No., Requisition No., design title);
-- the flow status (step 11 DRC, step 12 LVS, pad frame);
+- the flow status (step 11 DRC, step 12 LVS);
 - the result of the last tapeout run.
 
 To use it:
@@ -295,7 +295,7 @@ Exit code 0 means every check passed; 1 means a FAIL (see `logs/tapeout.log`); 2
 | deck lines 93-122 | layer-999 (ignore_drc) polygons ≤ 2 |
 | 5 / 6 | die 1-5 mm square, standard frame cell `frame<N>mmx<N>mm` present and identical to the PDK frame |
 | 7 / 8 | CoB package from Annexure-I; delivery option is an ACTION item |
-| flow | step11 DRC, step12 LVS and pad-frame status files PASS (`--force` turns these into WARN) |
+| flow | step11 DRC and step12 LVS status files PASS (`--force` turns these into WARN); `step10_gdsii/logs/padframe.status` is not checked - the pad frame is verified on the chip GDS itself |
 
 ## Layer 999 and the SCL logo
 The SCL_C1D_PDK_17092026 frames already carry one layer-999 box inside `OS_SCL_logo`. The Silicon No. block brings a

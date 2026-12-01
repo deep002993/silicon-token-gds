@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.3 (1 December 2026) |
+| Version | 2.4 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -182,7 +182,7 @@ Read the fields from top to bottom. Usually you only check these:
 | Signature image | Your own signature, not the example |
 
 The blue lines under the fields show what the tool found: the requisition data and the flow status
-(DRC, LVS and pad frame must all say PASS).
+(core DRC and LVS must both say PASS).
 
 ### Step 4 — Check dependencies (first time only)
 

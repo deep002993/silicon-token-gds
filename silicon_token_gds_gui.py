@@ -109,8 +109,7 @@ def makefile_var(design_dir, var):
 def flow_status(design_dir):
     out = []
     for what, rel, rx in (("core DRC (step 11)", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS"),
-                          ("core LVS (step 12)", "step12_lvs/reports/lvs_status.txt", r"PASS"),
-                          ("pad frame (make padframe)", "step10_gdsii/logs/padframe.status", r"^PASS")):
+                          ("core LVS (step 12)", "step12_lvs/reports/lvs_status.txt", r"PASS")):
         p = os.path.join(design_dir, rel)
         if not os.path.isfile(p):
             out.append((what, "missing"))
