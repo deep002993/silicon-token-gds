@@ -35,6 +35,8 @@ install -m 0644 "$HERE/example_signature.jpeg" "$APP/signature.jpeg"        # ex
 if [ -d "$HERE/samples" ]; then cp -r "$HERE/samples" "$APP/"; find "$APP/samples" -type d -exec chmod 0755 {} +; find "$APP/samples" -type f -exec chmod 0644 {} +; fi   # sample design folder (made-up)
 GUIDE="$HERE/docs/Silicon Token GDS — User Guide.pdf"
 if [ -f "$GUIDE" ]; then install -m 0644 "$GUIDE" "$APP/"; install -m 0644 "$GUIDE" "$R/usr/share/doc/$PKG/"; fi
+QUICK="$HERE/docs/Silicon Token GDS — Quick Start.pdf"
+if [ -f "$QUICK" ]; then install -m 0644 "$QUICK" "$APP/"; install -m 0644 "$QUICK" "$R/usr/share/doc/$PKG/"; fi
 chmod 0755 "$APP"/*.py "$APP"/*.sh
 
 # ---- launchers (find /opt relative to themselves, so an unpacked tree can be tested too)

@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.9 (2026-12-01, portable)"
+TOOL_VERSION = "2.9.1 (2026-12-01, portable)"
 
 
 def find_pdk_root():
@@ -1631,6 +1631,8 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     if not tok and os.path.isfile((d.get("token") or {}).get("file") or ""):
         tok = [d["token"]["file"]]                       # block kept outside the design root
     req = sorted(glob.glob(os.path.join(design_dir, "Silicon_Number_Requisition*.docx")))
+    if not req and os.path.isfile((d.get("requisition") or {}).get("file") or ""):
+        req = [d["requisition"]["file"]]                 # requisition kept outside the design root
     rows.append(("DONE" if tok else "TODO", f"block {os.path.basename(tok[0]) if tok else 'missing'}; requisition "
                                             f"{os.path.basename(req[0]) if req else 'missing (optional)'}",
                  "request the Silicon No. on echiphub; put OSxxxx.gds (and the requisition .docx) in the design folder"))

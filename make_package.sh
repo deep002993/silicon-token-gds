@@ -31,6 +31,8 @@ cp -p "$HERE/example_signature.jpeg" "$STAGE/$NAME/signature.jpeg"      # exampl
 [ -d "$HERE/samples" ] && cp -rp "$HERE/samples" "$STAGE/$NAME/"      # made-up sample inputs
 GUIDE="$HERE/docs/Silicon Token GDS — User Guide.pdf"
 [ -f "$GUIDE" ] && cp -p "$GUIDE" "$STAGE/$NAME/"      # user guide (PDF)
+QUICK="$HERE/docs/Silicon Token GDS — Quick Start.pdf"
+[ -f "$QUICK" ] && cp -p "$QUICK" "$STAGE/$NAME/"      # quick start (PDF, 4 pages)
 
 # ---- checks on the staged copy
 fail=0

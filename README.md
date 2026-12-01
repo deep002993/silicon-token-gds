@@ -8,8 +8,9 @@ micron Open PDK* asks for, for any design.
 
 ![The Silicon Token GDS window: every input filled from the design folder, status lines, buttons and the log](docs/guide_build/images/gui_main.png)
 
-**New user? Start with the simple step-by-step guide: `docs/Silicon Token GDS — User Guide.pdf`** (also in the zip and
-in `/opt/silicon_token_gds` after the Debian install).
+**New user? Start with the 4-page Quick Start: `docs/Silicon Token GDS — Quick Start.pdf`** (the window, step by
+step). All details: `docs/Silicon Token GDS — User Guide.pdf`. Both are also in the zip and in `/opt/silicon_token_gds`
+after the Debian install.
 
 ## Install as a Debian package (GUI)
 
