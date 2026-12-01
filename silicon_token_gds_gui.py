@@ -32,6 +32,7 @@ import os
 import re
 import shlex
 import shutil
+import textwrap
 import subprocess
 import sys
 import threading
@@ -400,6 +401,47 @@ def result_files(out_dir):
     return (gds[-1] if gds else None), (db[-1] if db else None)
 
 
+# ------------------------------------------------------------------------------------------- sample files
+SAMPLE_DIR = os.path.join(HERE, "samples")
+# key, title, usual place, what it is and what the tool reads, sample file in samples/ (None: described only)
+SAMPLES = [
+    ("token_gds", "Silicon No. GDS block", "OSxxxx.gds (design folder)",
+     "The small GDS block SCL issues for your design on echiphub (e.g. OS0162.gds, about 270 x 60 um). It is "
+     "added to your chip unchanged; its top cell name (OS0162) becomes the Silicon No. No sample: every block is "
+     "issued for one design only.", None),
+    ("chip_gds", "Chip GDS (in pad frame)", "step10_gdsii/results/chip_top_with_padframe.gds",
+     "Your finished chip placed in the standard SCL pad frame (frame5mmx5mm etc.), origin (0,0). The tool adds "
+     "the block in a free area and checks grid, window, layer 999 and the library cells. No sample: it is your design.",
+     None),
+    ("requisition", "Requisition form (.docx)", "Silicon_Number_Requisition_OSxxxx.docx (design folder)",
+     "The Silicon Number requisition form you get from echiphub. Optional: the tool reads the Silicon No., the "
+     "requisition number and the personal details for form section 1, and makes a signed copy. No sample: it "
+     "contains personal data.", None),
+    ("tapeout_docx", "Tapeout form from echiphub", "Tapeout_Submission_OSxxxx.docx (design folder)",
+     "Downloaded from echiphub after you complete tape-out form section 9. The tool checks that it describes this "
+     "package (file name, size, MD5, die) and signs it -> Tapeout_Submission_OSxxxx_signed.pdf (upload file 2). "
+     "No sample: it contains personal data.", None),
+    ("drc_summary", "Core DRC result", "step11_drc/reports/drc_summary.txt",
+     "Result of the DRC run on your core. The tool looks for a line 'DRC: PASS' (any other text is ignored). "
+     "A file that does not say PASS stops the run (unless Force); a missing file is only a WARN.",
+     "my_design/step11_drc/reports/drc_summary.txt"),
+    ("lvs_status", "Core LVS result", "step12_lvs/reports/lvs_status.txt",
+     "Result of the LVS run on your core. The tool looks for the word 'PASS'. A file that does not say PASS stops "
+     "the run (unless Force); a missing file is only a WARN.", "my_design/step12_lvs/reports/lvs_status.txt"),
+    ("padframe_log", "Pad-frame log", "step10_gdsii/logs/padframe.log",
+     "Optional. Log of the pad-frame assembly. The tool reads the pad table (lines like 'S PAD2 IPAD00 terminal') "
+     "and the signal routes (lines like 'clk INP S (x, y) PAD2_OUT IPAD00') to fill in which pad carries which "
+     "signal (tape-out form section 6).", "my_design/step10_gdsii/logs/padframe.log"),
+    ("sdc", "SDC constraints", "config/*.sdc",
+     "Optional. Your timing constraints. The tool reads only the clock period ('set clk_period 50.0' or "
+     "'create_clock ... -period 50') to cross-check the frequency you write in tape-out form section 2.",
+     "my_design/config/chip_top.sdc"),
+    ("signature", "Signature image", "signature.jpeg (design folder)",
+     "Optional scan of your signature (.jpeg, .jpg or .png) for the signed forms. Use your own; the tool folder "
+     "only has an example signature (shown with 'Open example image').", None),
+]
+
+
 # ------------------------------------------------------------------------------------------- text size
 UI_SIZE_DEFAULT = 11                    # window text in pt (the system default is 10); the log uses one size less
 UI_SIZE_MIN, UI_SIZE_MAX = 8, 20
@@ -559,6 +601,79 @@ def gui(design_dir):
         status_var.set("Values prefilled - check them, then press Run tapeout.")
         for ms in (50, 600):
             root.after(ms, lambda: [e.xview_moveto(1.0) for e in entries.values()])
+
+    sample_first = {}
+
+    def sample_window():
+        """what each input file is, where it usually is, what the tool reads from it, and a sample to look at or save"""
+        top = tk.Toplevel(root)
+        top.title("Sample files - what each input looks like")
+        top.geometry("1240x660")
+        left = ttk.Frame(top, padding=(10, 10, 4, 10))
+        left.pack(side="left", fill="y")
+        ttk.Label(left, text="Input files").pack(anchor="w")
+        lst = tk.Listbox(left, width=30, exportselection=False, font=tkfont.nametofont("TkDefaultFont"))
+        lst.pack(fill="y", expand=True, pady=(4, 0))
+        for key, title, *_ in SAMPLES:
+            lst.insert("end", "  " + title)
+        right = ttk.Frame(top, padding=(4, 10, 10, 10))
+        right.pack(side="left", fill="both", expand=True)
+        txt = ScrolledText(right, font=mono, wrap="none")
+        txt.tag_configure("h", font=mono_bold)
+        txt.tag_configure("note", foreground="#1f3d7a")
+        txt.pack(fill="both", expand=True)
+        bb = ttk.Frame(right)
+        bb.pack(fill="x", pady=(8, 0))
+        cur = {"file": None}
+
+        def show(_=None):
+            i = lst.curselection()
+            if not i:
+                return
+            key, title, usual, what, fname = SAMPLES[i[0]]
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            txt.insert("end", title + "\n", "h")
+            txt.insert("end", f"Usual place : {usual}\n")
+            txt.insert("end", "In the window: the field '" + next(lb for k, lb, *_ in FIELDS if k == key) +
+                       "' (Browse... or Search)\n\n")
+            for line in textwrap.wrap(what, 100):
+                txt.insert("end", line + "\n", "note")
+            cur["file"] = os.path.join(SAMPLE_DIR, fname) if fname else None
+            if cur["file"] and os.path.isfile(cur["file"]):
+                txt.insert("end", f"\n----- sample: samples/{fname} (made-up design my_chip, in the real format) -----\n", "h")
+                txt.insert("end", open(cur["file"], errors="replace").read())
+            elif key == "signature":
+                cur["file"] = os.path.join(HERE, "example_signature.jpeg")
+                txt.insert("end", "\nExample image: example_signature.jpeg in the tool folder.\n")
+            else:
+                txt.insert("end", "\n(no sample file - see the text above)\n")
+            txt.configure(state="disabled")
+            save_btn.configure(state="normal" if cur["file"] and key != "signature" else "disabled")
+            img_btn.configure(state="normal" if key == "signature" else "disabled")
+
+        def save_copy():
+            if not cur["file"]:
+                return
+            d = vars_["design_dir"].get() or os.path.expanduser("~")
+            p = filedialog.asksaveasfilename(parent=top, initialdir=d if os.path.isdir(d) else os.path.expanduser("~"),
+                                             initialfile="sample_" + os.path.basename(cur["file"]))
+            if p:
+                shutil.copyfile(cur["file"], p)
+                status_var.set(f"Sample saved: {p}")
+
+        save_btn = ttk.Button(bb, text="Save a copy...", command=save_copy)
+        save_btn.pack(side="left")
+        img_btn = ttk.Button(bb, text="Open example image", command=lambda: open_path(cur["file"]) if cur["file"] else None)
+        img_btn.pack(side="left", padx=6)
+        ttk.Label(bb, text="Made-up design my_chip, real file format. Your files come from your own runs.",
+                  foreground="#666").pack(side="left", padx=10)
+        ttk.Button(bb, text="Close", command=top.destroy).pack(side="right")
+        lst.bind("<<ListboxSelect>>", show)
+        start = next((n for n, (k, *_) in enumerate(SAMPLES) if k == sample_first.get("key", "lvs_status")), 0)
+        lst.selection_set(start)
+        lst.see(start)
+        show()
 
     def search_dialog(key):
         d = vars_["design_dir"].get()
@@ -932,7 +1047,7 @@ def gui(design_dir):
     for text, cmd in (("Check dependencies", check_deps), ("Status", show_status),
                       ("Project info (sec. 2)", edit_project_info),
                       ("Run tapeout", run_tapeout), ("Remake documents", form_only_run), ("Stop", stop),
-                      ("Show command", show_cmd)):
+                      ("Show command", show_cmd), ("Sample files", sample_window)):
         ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=3)
     ttk.Label(bar2, text="Results:").pack(side="left", padx=(3, 6))
     for text, cmd in (("Checklist", lambda: show_file(os.path.join("reports", "tapeout_checklist.md"), "Checklist")),
@@ -978,6 +1093,9 @@ def gui(design_dir):
         root.after(800, autorun_full)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("sash:"):     # place the divider like a drag (testing)
         root.after(900, lambda: (sash.update(user=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])), place_sash()))
+    elif os.environ.get("STG_GUI_AUTORUN", "").startswith("samples"):  # open the Sample files window (testing)
+        sample_first["key"] = (os.environ["STG_GUI_AUTORUN"].split(":") + ["lvs_status"])[1]
+        root.after(900, sample_window)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("status"):   # press Status (optionally with sash:<y>) (testing)
         parts = os.environ["STG_GUI_AUTORUN"].split(":")
         if len(parts) == 2:

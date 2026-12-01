@@ -28,6 +28,7 @@ for f in "${FILES[@]}"; do
     cp -p "$HERE/$f" "$STAGE/$NAME/"
 done
 cp -p "$HERE/example_signature.jpeg" "$STAGE/$NAME/signature.jpeg"      # example, not the owner's signature
+[ -d "$HERE/samples" ] && cp -rp "$HERE/samples" "$STAGE/$NAME/"      # made-up sample inputs
 GUIDE="$HERE/docs/Silicon Token GDS — User Guide.pdf"
 [ -f "$GUIDE" ] && cp -p "$GUIDE" "$STAGE/$NAME/"      # user guide (PDF)
 

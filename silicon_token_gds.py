@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.8.1 (2026-12-01, portable)"
+TOOL_VERSION = "2.9 (2026-12-01, portable)"
 
 
 def find_pdk_root():

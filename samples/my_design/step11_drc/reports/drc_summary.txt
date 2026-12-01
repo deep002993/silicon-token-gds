@@ -1,0 +1,5 @@
+DRC (SCL deck): 0 rule violations, 0 guideline flags
+Supplementary (PDK document rules not in the deck; reported, not counted for PASS):
+  SUPPLEMENTARY   214  SUPP_VIA_OVER_POLY
+  SUPPLEMENTARY     0  SUPP_VIA_OVER_CONTACT
+DRC: PASS

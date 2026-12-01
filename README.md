@@ -170,6 +170,21 @@ the block, chip GDS, requisition, downloaded tapeout form, signature, DRC, LVS, 
 matching file in the design folder, best first, with its date and what it says (red = content does not look
 right), and you pick one.
 
+**Sample files.** The button **Sample files** opens a window that lists every input file: what it is, where it
+usually is, what the tool reads from it, and - for the core DRC result, core LVS result, pad-frame log and SDC - a
+sample in exactly the format the RTL-to-GDS flow writes, for a made-up design `my_chip` (look at it, or
+**Save a copy...**). The samples form a sample design folder, `samples/my_design/` (in
+`/opt/silicon_token_gds/samples/` after the Debian install):
+```text
+samples/my_design/
+├── config/chip_top.sdc                      set clk_period 50.0  (clock for form section 2)
+├── step10_gdsii/logs/padframe.log           pad table + signal routes (pad use, form section 6)
+├── step11_drc/reports/drc_summary.txt       ... DRC: PASS
+└── step12_lvs/reports/lvs_status.txt        LVS: PASS - Netlists match
+```
+Your own files must come from your own DRC / LVS / pad-frame runs. The block GDS, the chip GDS and the two forms
+are described only (a block belongs to one design; the forms hold personal data).
+
 **Any folder layout works.** The folders above are only where the tool looks first. If your files are elsewhere
 (e.g. `final/my_chip.gds`, `signoff/drc_result.txt`, `forms/Silicon_Number_Requisition_OS0162.docx`), they are
 found by the search or picked with Browse; on the command line give them with `--chip-gds`, `--token-gds`,

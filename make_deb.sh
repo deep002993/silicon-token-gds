@@ -32,6 +32,7 @@ mkdir -p "$APP" "$R/usr/bin" "$R/usr/share/applications" "$R/usr/share/icons/hic
          "$R/usr/share/doc/$PKG" "$R/DEBIAN"
 for f in "${FILES[@]}"; do install -m 0644 "$HERE/$f" "$APP/$f"; done
 install -m 0644 "$HERE/example_signature.jpeg" "$APP/signature.jpeg"        # example, not the owner's signature
+if [ -d "$HERE/samples" ]; then cp -r "$HERE/samples" "$APP/"; find "$APP/samples" -type d -exec chmod 0755 {} +; find "$APP/samples" -type f -exec chmod 0644 {} +; fi   # sample design folder (made-up)
 GUIDE="$HERE/docs/Silicon Token GDS — User Guide.pdf"
 if [ -f "$GUIDE" ]; then install -m 0644 "$GUIDE" "$APP/"; install -m 0644 "$GUIDE" "$R/usr/share/doc/$PKG/"; fi
 chmod 0755 "$APP"/*.py "$APP"/*.sh

@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.8.1 (1 December 2026) |
+| Version | 2.9 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -237,6 +237,24 @@ matching file with its date and what it says (red means the content does not loo
 PASS line), then pick one and press **Use**. **Browse...** lets you pick any file yourself.
 
 ![The Search list for the core DRC result: the best match first, red lines do not say PASS](images/gui_search.png)
+
+**Not sure what a file should look like?** Press **Sample files**. The window lists every input with what it
+is, where it usually is and what the tool reads from it. For the DRC result, the LVS result, the pad-frame log
+and the SDC it shows a sample in exactly the format the flow writes, for a made-up design *my_chip*, so you can
+make your own files look the same and put them in the same place. **Save a copy...** saves a sample. The
+samples are also in the tool folder as a sample design folder:
+
+```text
+samples/my_design/
+  config/chip_top.sdc                    clock period
+  step10_gdsii/logs/padframe.log         pad table + routes
+  step11_drc/reports/drc_summary.txt     ... DRC: PASS
+  step12_lvs/reports/lvs_status.txt      LVS: PASS
+```
+
+Your own files must come from your own DRC, LVS and pad-frame runs.
+
+![Sample files: the pad-frame log of the made-up design my_chip, in the real format](images/gui_samples.png)
 
 The blue lines under the fields show what the tool found: the requisition data and the flow status
 (core DRC and LVS must both say PASS).

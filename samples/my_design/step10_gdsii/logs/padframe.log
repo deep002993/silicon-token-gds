@@ -1,0 +1,175 @@
+Loading layouts:
+  Chip:  /home/user/my_design/step10_gdsii/results/chip_top_final.gds
+  DEF:   /home/user/my_design/step07_routing/results/routed.def
+  Frame: /home/user/pdk/scl_c1d_17092026/open_pdks/PadFrame_C1D/pad_frame_gds/frame5mmx5mm.gds
+Frame (0,0;5000,5000); core chip_top placed at offset (500.000, 500.000) -> core die box (500,500;4500,4500)
+Frame VDD ring (metal1): inner edge (304.9,304.9;4695.155,4695.1)
+
+Pad terminals on the core side (metal2 stubs at the inner edge of the VDD ring):
+  S PAD1        AIPAD00  terminal metal2 (396.908,179.350;431.908,304.900)
+  S PAD2        IPAD00   terminal metal2 (869.800,205.050;872.300,304.900)
+  S PAD3        AIPAD00  terminal metal2 (1096.908,179.350;1131.908,304.900)
+  S PAD4        IPAD00   terminal metal2 (1569.800,205.050;1572.300,304.900)
+  S PVSS01_S    PVSS01   terminal metal2 (1780.250,214.200;1841.550,304.900)
+  S PAD5        AIPAD00  terminal metal2 (2146.908,179.350;2181.908,304.900)
+  S PAD6        IPAD00   terminal metal2 (2619.800,205.050;2622.300,304.900)
+  S PAD7        AIPAD00  terminal metal2 (2846.908,179.350;2881.908,304.900)
+  S PVDD01_S    PVDD01   terminal -
+  S PAD8        IPAD00   terminal metal2 (3669.800,205.050;3672.300,304.900)
+  S PAD9        AIPAD00  terminal metal2 (3896.908,179.350;3931.908,304.900)
+  S PAD10       IPAD00   terminal metal2 (4369.800,205.050;4372.300,304.900)
+  S PAD11       AIPAD00  terminal metal2 (4596.908,179.350;4631.908,304.900)
+  E PAD12       IPAD00   terminal metal2 (4695.100,519.800;4794.950,522.300)
+  E PAD13       AIPAD00  terminal metal2 (4695.100,746.908;4820.650,781.908)
+  E PAD14       IPAD00   terminal metal2 (4695.100,1219.800;4794.950,1222.300)
+  E PAD15       AIPAD00  terminal metal2 (4695.100,1446.908;4820.650,1481.908)
+  E PVSS01_E    PVSS01   terminal metal2 (4695.100,1780.250;4785.800,1841.550)
+  E PAD16       IPAD00   terminal metal2 (4695.100,2269.800;4794.950,2272.300)
+  E PAD17       AIPAD00  terminal metal2 (4695.100,2496.908;4820.650,2531.908)
+  E PAD18       IPAD00   terminal metal2 (4695.100,2969.800;4794.950,2972.300)
+  E PVDD01_E    PVDD01   terminal -
+  E PAD19       AIPAD00  terminal metal2 (4695.100,3546.908;4820.650,3581.908)
+  E PAD20       IPAD00   terminal metal2 (4695.100,4019.800;4794.950,4022.300)
+  E PAD21       AIPAD00  terminal metal2 (4695.100,4246.908;4820.650,4281.908)
+  E PAD22       IPAD00   terminal metal2 (4695.100,4719.800;4794.950,4722.300)  (corner: not reachable from the gap)
+  N PAD33       AIPAD00  terminal metal2 (396.908,4695.100;431.908,4820.650)
+  N PAD32       IPAD00   terminal metal2 (869.800,4695.100;872.300,4794.950)
+  N PAD31       AIPAD00  terminal metal2 (1096.908,4695.100;1131.908,4820.650)
+  N PAD30       IPAD00   terminal metal2 (1569.800,4695.100;1572.300,4794.950)
+  N PVDD01_N    PVDD01   terminal -
+  N PAD29       AIPAD00  terminal metal2 (2146.908,4695.100;2181.908,4820.650)
+  N PAD28       IPAD00   terminal metal2 (2619.800,4695.100;2622.300,4794.950)
+  N PAD27       AIPAD00  terminal metal2 (2846.908,4695.100;2881.908,4820.650)
+  N PVSS01_N    PVSS01   terminal metal2 (3180.250,4695.100;3241.550,4785.800)
+  N PAD26       IPAD00   terminal metal2 (3669.800,4695.100;3672.300,4794.950)
+  N PAD25       AIPAD00  terminal metal2 (3896.908,4695.100;3931.908,4820.650)
+  N PAD24       IPAD00   terminal metal2 (4369.800,4695.100;4372.300,4794.950)
+  N PAD23       AIPAD00  terminal metal2 (4596.908,4695.100;4631.908,4820.650)
+  W PAD44       IPAD00   terminal metal2 (205.050,519.800;304.900,522.300)
+  W PAD43       AIPAD00  terminal metal2 (179.350,746.908;304.900,781.908)
+  W PAD42       IPAD00   terminal metal2 (205.050,1219.800;304.900,1222.300)
+  W PAD41       AIPAD00  terminal metal2 (179.350,1446.908;304.900,1481.908)
+  W PVDD01_W    PVDD01   terminal -
+  W PAD40       IPAD00   terminal metal2 (205.050,2269.800;304.900,2272.300)
+  W PAD39       AIPAD00  terminal metal2 (179.350,2496.908;304.900,2531.908)
+  W PAD38       IPAD00   terminal metal2 (205.050,2969.800;304.900,2972.300)
+  W PVSS01_W    PVSS01   terminal metal2 (214.200,3180.250;304.900,3241.550)
+  W PAD37       AIPAD00  terminal metal2 (179.350,3546.908;304.900,3581.908)
+  W PAD36       IPAD00   terminal metal2 (205.050,4019.800;304.900,4022.300)
+  W PAD35       AIPAD00  terminal metal2 (179.350,4246.908;304.900,4281.908)
+  W PAD34       IPAD00   terminal metal2 (205.050,4719.800;304.900,4722.300)  (corner: not reachable from the gap)
+
+Core signal pins (DEF, confirmed by GDS labels): 11 (6 inputs, 5 outputs)
+--- Signal routes (core pin -> pad terminal) ---
+  signal      dir    side core pin centre (um)   pad       type     terminal (um)                                route
+  clk         INP    S    (  871.05,   501.25)   PAD2_OUT  IPAD00   metal2 (869.800,205.050;872.300,304.900)     metal2 straight at t=871.05
+  rst_n       INP    S    ( 1571.05,   501.25)   PAD4_OUT  IPAD00   metal2 (1569.800,205.050;1572.300,304.900)   metal2 straight at t=1571.05
+  data_in[0]  INP    S    ( 2621.05,   501.25)   PAD6_OUT  IPAD00   metal2 (2619.800,205.050;2622.300,304.900)   metal2 straight at t=2621.05
+  data_in[1]  INP    S    ( 3671.05,   501.25)   PAD8_OUT  IPAD00   metal2 (3669.800,205.050;3672.300,304.900)   metal2 straight at t=3671.05
+  data_in[2]  INP    E    ( 4498.80,   521.05)   PAD12_OUT IPAD00   metal2 (4695.100,519.800;4794.950,522.300)   metal2 straight at t=521.05
+  data_in[3]  INP    E    ( 4498.80,  1221.05)   PAD14_OUT IPAD00   metal2 (4695.100,1219.800;4794.950,1222.300) metal2 straight at t=1221.05
+  data_out[0] OUT    E    ( 4498.80,   764.41)   PAD13     AIPAD00  metal2 (4695.100,746.908;4820.650,781.908)   metal2 dog-leg t=714.41 -> 764.41 at d=97.5
+  data_out[1] OUT    E    ( 4498.80,  1464.41)   PAD15     AIPAD00  metal2 (4695.100,1446.908;4820.650,1481.908) metal2 dog-leg t=1414.41 -> 1464.41 at d=97.5
+  data_out[2] OUT    N    ( 1114.41,  4498.75)   PAD31     AIPAD00  metal2 (1096.908,4695.100;1131.908,4820.650) metal2 dog-leg t=1064.41 -> 1114.41 at d=97.5
+  data_out[3] OUT    N    ( 2164.41,  4498.75)   PAD29     AIPAD00  metal2 (2146.908,4695.100;2181.908,4820.650) metal2 dog-leg t=2114.41 -> 2164.41 at d=97.5
+  valid       OUT    N    ( 2864.41,  4498.75)   PAD27     AIPAD00  metal2 (2846.908,4695.100;2881.908,4820.650) metal2 dog-leg t=2814.41 -> 2864.41 at d=97.5
+--- Power straps ---
+  VSS S: metal2 t=1780.25..1841.55 from PVSS01 stub to the VSS ring (17 via1 on the ring)
+  VSS N: metal2 t=3180.25..3241.55 from PVSS01 stub to the VSS ring (17 via1 on the ring)
+  VSS W: metal2 t=3180.25..3241.55 from PVSS01 stub, 48 via1 at d=4.0..16.0, metal1 t=3184.50..3241.55 under the VDD ring to the VSS ring (13 via1)
+  VSS E: metal2 t=1780.25..1841.55 from PVSS01 stub, 24 via1 at d=4.0..16.0, metal1 t=1780.25..1808.90 under the VDD ring to the VSS ring (8 via1)
+  VDD S: metal1 t=1029.05..1059.05 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD S: metal1 t=1993.55..2023.55 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD S: metal1 t=2958.05..2988.05 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD S: metal1 t=3568.95..3598.95 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD N: metal1 t=838.30..868.30 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD N: metal1 t=778.30..808.30 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD N: metal1 t=3390.25..3420.25 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD N: metal1 t=3933.41..3963.41 (30.0 um) from the VDD ring of the core to the frame VDD ring (metal1 ring, no via)
+  VDD W: metal1 t=1021.89..1051.88 (30.0 um) from the VDD ring of the core to the frame VDD ring (4 via1 on the metal2 ring)
+  VDD W: metal1 t=1978.87..2008.86 (30.0 um) from the VDD ring of the core to the frame VDD ring (7 via1 on the metal2 ring)
+  VDD W: metal1 t=2935.84..2965.84 (30.0 um) from the VDD ring of the core to the frame VDD ring (8 via1 on the metal2 ring)
+  VDD W: metal1 t=3892.82..3922.81 (30.0 um) from the VDD ring of the core to the frame VDD ring (8 via1 on the metal2 ring)
+  VDD E: metal1 t=1021.89..1051.88 (30.0 um) from the VDD ring of the core to the frame VDD ring (4 via1 on the metal2 ring)
+  VDD E: metal1 t=1978.87..2008.86 (30.0 um) from the VDD ring of the core to the frame VDD ring (7 via1 on the metal2 ring)
+  VDD E: metal1 t=2935.84..2965.84 (30.0 um) from the VDD ring of the core to the frame VDD ring (8 via1 on the metal2 ring)
+  VDD E: metal1 t=3892.82..3922.81 (30.0 um) from the VDD ring of the core to the frame VDD ring (8 via1 on the metal2 ring)
+
+Summary: 11 signal routes, 16 VDD straps, 4 VSS straps
+Layout top cells: ['chip_top_with_padframe']
+Final chip bounding box: (0.0, 0.0) to (5000.0, 5000.0) um
+Writing connected pad-frame GDS: /home/user/my_design/step10_gdsii/results/chip_top_with_padframe_connected.gds
+Updated primary display layout: /home/user/my_design/step10_gdsii/results/chip_top_with_padframe.gds
+merge_and_strap_padframe.py: COMPLETE
+=== VERIFYING PAD-FRAME CONNECTIVITY (metal1 / via1 / metal2) ===
+File: /home/user/my_design/step10_gdsii/results/chip_top_with_padframe.gds
+File size: 4183206 bytes
+Top cell bounding box: (0.0, 0.0) to (5000.0, 5000.0) um
+
+Core signal pins: 11 in DEF, 11 labelled in the GDS (expected 11)
+
+  signal      dir  pad terminal pad type result
+  clk         INP  PAD2_OUT   IPAD00   ok
+  data_in[0]  INP  PAD6_OUT   IPAD00   ok
+  data_in[1]  INP  PAD8_OUT   IPAD00   ok
+  data_in[2]  INP  PAD12_OUT  IPAD00   ok
+  data_in[3]  INP  PAD14_OUT  IPAD00   ok
+  data_out[0] OUT  PAD13      AIPAD00  ok
+  data_out[1] OUT  PAD15      AIPAD00  ok
+  data_out[2] OUT  PAD31      AIPAD00  ok
+  data_out[3] OUT  PAD29      AIPAD00  ok
+  rst_n       INP  PAD4_OUT   IPAD00   ok
+  valid       OUT  PAD27      AIPAD00  ok
+
+Power:
+  VDD: core label net ['3'], frame label net ['3'], 1 net(s) carry VDD labels -> connected
+  VSS: core label net ['1'], frame label net ['1'], 1 net(s) carry VSS labels -> connected
+
+Unused pad terminals (left open, allowed): 33
+
+PADFRAME CONNECT: PASS (11 signals, each on one pad of the right type; core VDD/VSS = frame VDD/VSS)
+Loaded layout: /home/user/my_design/step10_gdsii/results/chip_top_with_padframe.gds
+Top cells: ['chip_top_with_padframe']
+Top cell bounding box: (0.00, 0.00) to (5000.00, 5000.00) um
+Stray cells count: 0
+
+ALL CHECKS PASSED: Layout is 100% clean with zero stray pads outside the frame!
+PADFRAME DRC: deck /home/user/pdk/scl_c1d_17092026/open_pdks/sclc1d/libs.tech/klayout/tech/drc/c1d_drc.drc
+PADFRAME DRC: input /home/user/my_design/step10_gdsii/results/chip_top_with_padframe.gds
+PADFRAME DRC: deck run 96 s
+PADFRAME DRC (SCL deck) on /home/user/my_design/step10_gdsii/results/chip_top_with_padframe.gds
+  1 OS_SCL_logo instance(s) at ['(225,60;275,125)']
+  vendor-logo items (waived): 212
+    VENDOR        2  1.1.1 & 1.1.2 : Minimum Nwell width violations = 4.0um
+    VENDOR        5  1.2.2 : Minimum Nwell spacing violations = 7.0um
+    VENDOR       20  1.3.3 : Minimum spacing Pdiff inside Nwell = 3.5um
+    VENDOR        2  10.2.1 : Minimum Metal2 width violations = 2.5um
+    VENDOR        1  10.3.2 : Minimum bonding pad spacing to via violations = 15.0um
+    VENDOR        1  10.3.3 : Minimum bonding pad metal spacing to Metal2 violations = 30.0um
+    VENDOR       20  10.3.5 : Minimum enclosure of Metal2 to pad violations = 5.0um
+    VENDOR       16  11.1.1 : Minimum pad window size = 90 X 90
+    VENDOR        9  11.2.1 : Minimum pad to pad spacing violations = 100.0um
+    VENDOR        2  2.1.2 : Minimum Pdiff Width violations =  2.5um
+    VENDOR        6  3.1.1 : Shapes present in Nwell_rev XOR Nwell
+    VENDOR        2  4.1.1 : Minimum Poly width violations  =  1.2um
+    VENDOR        2  4.3.1 & 4.3.3 : Minimum PMOS length : 1.5u
+    VENDOR       20  4.5.1 : Minimum Diffusion extenion beyond Gate violations = 2.0um
+    VENDOR        2  5.1.1 and 5.1.2 : Minimum Boron width violations =  2.5um
+    VENDOR       20  5.4.1 : Minimum enclosure of Diffusion by Boron violations =  0.7um
+    VENDOR        2  7.1 : Poly Contact in Diffusion NOT ALLOWED
+    VENDOR       16  7.1.1 : Contacts not exactly 1.5u x 1.5u
+    VENDOR        2  8.1 : NO Poly allowed underneath bonding Pad Metal1
+    VENDOR        2  8.2.1 : Minimum Metal1 width violations = 2.4um
+    VENDOR       20  8.4.1 : Minimum Metal1 enclousure to Pad Contacts =  1.2um
+    VENDOR        1  8.9.1 : Minimum bonding Pad spacing to Diffusion violations = 10.0um
+    VENDOR        1  8.9.2 : Minimum bonding Pad spacing to Poly violations = 30.0um
+    VENDOR        1  8.9.3 : Minimum bonding Pad spacing to Contact violations = 15.0um
+    VENDOR        1  8.9.4 : Minimum bonding Pad spacing to Metal1 violations = 30.0um
+    VENDOR       16  8.9.5 : Minimum enclousure of Metal1 to Pad window violations = 5.0um
+    VENDOR       16  9.1.1 : Exact via width = 1.5um
+    VENDOR        4  9.3.1 : Minimum via to contact spacing violations = 1.5um
+  rule items outside the logo: 0
+  supplementary (PDK document rules not in the deck; reported, not counted for PASS):
+    SUPPLEMENTARY   214  SUPP_VIA_OVER_POLY
+    SUPPLEMENTARY     0  SUPP_VIA_OVER_CONTACT
+PADFRAME DRC: PASS (212 vendor-logo items waived)
