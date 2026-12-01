@@ -978,6 +978,11 @@ def gui(design_dir):
         root.after(800, autorun_full)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("sash:"):     # place the divider like a drag (testing)
         root.after(900, lambda: (sash.update(user=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])), place_sash()))
+    elif os.environ.get("STG_GUI_AUTORUN", "").startswith("status"):   # press Status (optionally with sash:<y>) (testing)
+        parts = os.environ["STG_GUI_AUTORUN"].split(":")
+        if len(parts) == 2:
+            root.after(900, lambda: (sash.update(user=int(parts[1])), place_sash()))
+        root.after(1200, show_status)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("drag:"):     # mouse drag of the divider (testing)
         def drag_test(to=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])):
             y0 = paned.sash_coord(0)[1]

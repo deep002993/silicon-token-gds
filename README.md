@@ -6,6 +6,8 @@ Author: Deepak, Sr. VLSI Engineer, NIELIT CoE
 "Silicon No. GDS Block" issued on echiphub. It builds the files that the *Comprehensive Procedure Document - SCL 1.2
 micron Open PDK* asks for, for any design.
 
+![The Silicon Token GDS window: every input filled from the design folder, status lines, buttons and the log](docs/guide_build/images/gui_main.png)
+
 **New user? Start with the simple step-by-step guide: `docs/Silicon Token GDS — User Guide.pdf`** (also in the zip and
 in `/opt/silicon_token_gds` after the Debian install).
 
@@ -22,13 +24,22 @@ The tool is installed read-only in `/opt/silicon_token_gds`. Its `signature.jpeg
 choose your own in the GUI, or put `signature.jpeg` in the design folder (that folder is searched first).
 `silicon-token-gds` is the command-line version.
 
-**Update** to a new version (your designs, results and settings are kept):
+**Update** an installed older version - no need to remove or reinstall anything. Install the new `.deb` over the
+old one; apt replaces it in place ("Unpacking silicon-token-gds-tool (new) over (old)"):
 ```bash
 wget -O silicon_token_gds_tool.deb \
     https://github.com/deep002993/silicon-token-gds/releases/latest/download/silicon_token_gds_tool.deb
 sudo apt install ./silicon_token_gds_tool.deb
 dpkg -l silicon-token-gds-tool                     # shows the installed version
 ```
+- Kept: your design folders and everything in `step14_tapeout/`, the saved values of each design
+  (`tapeout_settings.json`), the text size and log-bar position, and KLayout with its Python module
+  (`silicon-token-gds-setup` does not have to be run again).
+- Write `./` before the file name, otherwise apt looks for a package of that name on the internet.
+- If apt reports "404 Not Found" for other packages, run `sudo apt update` first and install again.
+- Ubuntu 22.04 users of 2.5 or 2.5.1: those versions do not start on Python 3.10 - update with the same commands.
+- Zip users (no `.deb`): unzip the new zip over the old folder. Keep your own `signature.jpeg` in the design folder,
+  because a `signature.jpeg` in the tool folder is replaced by the example.
 
 **Remove** the tool (your design folders and `step14_tapeout/` are not touched):
 ```bash
@@ -187,6 +198,8 @@ Notes:
 - **Bigger log:** drag the bar under the inputs upwards to make the log larger (the input rows fold away; the
   buttons stay visible), or double-click the bar to switch between a big log and the normal view. The position is
   remembered like the text size.
+
+![Big log: the bar under the inputs dragged up; status lines and buttons stay visible](docs/guide_build/images/gui_biglog.png)
 - **Test run** skips the DRC and writes to `step14_tapeout/test_run`, so the real `submission/` folder is never touched.
 - Before replacing existing upload files, the window asks first.
 - The values of each run are saved in `step14_tapeout/tapeout_settings.json` and loaded next time.

@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.8 (1 December 2026) |
+| Version | 2.8.1 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -115,10 +115,11 @@ This command:
 
 After this you have a menu entry **Silicon Token GDS** (on Windows it appears in the Start menu) and the
 commands `silicon-token-gds-gui` (window) and `silicon-token-gds` (command line).
+
 ### 5.2 Update or remove the Debian package
 
-**Update to a new version.** Download the newest package and install it over the old one. Your design
-folders, results and saved settings are kept.
+**Update to a new version.** You do not have to remove or reinstall anything: download the newest package
+and install it over the old one. apt replaces the installed version in place.
 
 ```bash
 U=https://github.com/deep002993/silicon-token-gds
@@ -132,7 +133,18 @@ This command:
 
 - `wget` downloads the latest release (the link always points to the newest version).
 - `sudo apt install ./silicon_token_gds_tool.deb` replaces the installed version with the new one.
-- `dpkg -l` shows the installed version in the third column (for example `2.5.1`).
+- `dpkg -l` shows the installed version in the third column (for example `2.8.1`).
+
+What stays as it is: your design folders and everything in `step14_tapeout/`, the saved values of each
+design, your text size and log-bar position, and KLayout with its Python module, so
+`silicon-token-gds-setup` does not have to be run again.
+
+Good to know:
+
+- Always write `./` before the file name; without it apt looks for the package on the internet.
+- If apt reports "404 Not Found" for other packages, run `sudo apt update` and install again.
+- With the zip version, unzip the new zip over the old folder. Keep your own `signature.jpeg` in your
+  design folder, because the one in the tool folder is replaced by the example signature.
 
 **Remove the tool.**
 
@@ -249,6 +261,8 @@ TAPEOUT PACKAGE: PASS - package built
 **Want to see more of the log?** Drag the bar between the inputs and the blue status lines upwards: the
 log gets bigger and the buttons stay visible. Double-click the bar to switch between a big log and the
 normal view.
+
+![Big log: the bar dragged up - the inputs fold away, the buttons and the log stay](images/gui_biglog.png)
 
 **Tip:** tick **Test run** first if you only want to try it: it skips the DRC and writes to a separate
 `test_run` folder, so the real submission files are never touched.
