@@ -55,7 +55,7 @@ class Portal:
         self.log = []
 
     def __enter__(self):
-        r = subprocess.run(["bash", os.path.join(HERE, "echiphub_chrome.sh")], capture_output=True, text=True)
+        r = subprocess.run(["bash", os.path.join(HERE, "echiphub_chrome.sh")], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             sys.exit("ERROR: " + (r.stdout + r.stderr).strip())
         self.pw = sync_playwright().start()

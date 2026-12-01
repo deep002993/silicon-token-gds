@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.4 (1 December 2026) |
+| Version | 2.5 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |

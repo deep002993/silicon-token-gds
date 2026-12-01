@@ -41,7 +41,7 @@ cat > "$R/usr/bin/silicon-token-gds-gui" <<'EOF'
 #!/bin/sh
 # Silicon Token GDS - GUI (SCL Silicon No. block integration, DRC, MD5, signed forms, tapeout package)
 APP="$(dirname "$(readlink -f "$0")")/../../opt/silicon_token_gds"
-export PYTHONDONTWRITEBYTECODE=1
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
 if [ ! -t 0 ]; then
     # started from the menu: no terminal for a sudo password -> no automatic install; the window checks dependencies
     export STG_NO_AUTO_INSTALL=1
@@ -53,7 +53,7 @@ cat > "$R/usr/bin/silicon-token-gds" <<'EOF'
 #!/bin/sh
 # Silicon Token GDS - command line (python3 silicon_token_gds.py --help)
 APP="$(dirname "$(readlink -f "$0")")/../../opt/silicon_token_gds"
-export PYTHONDONTWRITEBYTECODE=1
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
 exec python3 "$APP/silicon_token_gds.py" "$@"
 EOF
 cat > "$R/usr/bin/silicon-token-gds-setup" <<'EOF'

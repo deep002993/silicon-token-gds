@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.4 (2026-12-01, portable)"
+TOOL_VERSION = "2.5 (2026-12-01, portable)"
 
 
 def find_pdk_root():
@@ -120,7 +120,7 @@ def md5_of(path):
 
 def tool_version(cmd):
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         return (out.stdout or out.stderr).strip().splitlines()[0].strip()
     except Exception:
         return "not found"
@@ -691,7 +691,7 @@ def write_drc_txt(a, run, drc, gds_md5):
 def write_md5(a, run):
     gds = run.data["final_gds"]
     res = os.path.dirname(gds)
-    out = subprocess.run(["md5sum", os.path.basename(gds)], cwd=res, capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["md5sum", os.path.basename(gds)], cwd=res, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
     h = md5_of(gds)
     path = os.path.join(res, run.data["base"] + "_md5.txt")
     open(path, "w").write(out + "\n")
@@ -737,7 +737,7 @@ def write_reports(a, run, drc_txt, md5_path):
     form_pdf = None
     if drc_txt and not run.failed:
         d["signature"] = find_signature(a.signature, a.design_dir)
-        form_pdf, msg = write_signed_form(d, a.out_dir, d["final_gds"], a.design_dir, d["signature"])
+        form_pdf, msg = safe_doc(write_signed_form, d, a.out_dir, d["final_gds"], a.design_dir, d["signature"])
         run.check("form_pdf", "Step 6 / form section 8", "signed Design Tapeout Submission Form (PDF)", bool(form_pdf),
                   f"{os.path.basename(form_pdf) if form_pdf else '-'}: {msg}", status=None if form_pdf else "WARN")
 
@@ -937,7 +937,7 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
     design_name = d.get("design_name") or base.split("_")[1]
     req = d.get("requisition") or {}
     n = d.get("die_mm")
-    os_pretty = next((l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release")
+    os_pretty = next((l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release", encoding="utf-8", errors="replace")
                       if l.startswith("PRETTY_NAME")), "unknown")
     os_name, _, os_ver = os_pretty.partition(" ")
     wsl = " (on WSL2, Windows)" if "microsoft" in os.uname().release.lower() else ""
@@ -1126,7 +1126,7 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
     rel, rdate = pdk_release(pdk_root)
     use, outside = library_usage(d, pdk_root)
     pads = pad_map(design_dir) or []
-    os_pretty = next((l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release")
+    os_pretty = next((l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release", encoding="utf-8", errors="replace")
                       if l.startswith("PRETTY_NAME")), "unknown")
     os_name, _, os_ver = os_pretty.partition(" ")
     wsl = " (on WSL2, Windows)" if "microsoft" in os.uname().release.lower() else ""
@@ -1259,7 +1259,7 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
     open(texf, "w", encoding="utf-8").write("\n".join(l for l in L if l is not None) + "\n")
     for _ in range(2):                                   # twice: page x of y
         r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "tapeout_form.tex"],
-                           cwd=build, capture_output=True, text=True)
+                           cwd=build, capture_output=True, text=True, encoding="utf-8", errors="replace")
     pdf = os.path.join(build, "tapeout_form.pdf")
     if r.returncode != 0 or not os.path.isfile(pdf):
         return None, f"pdflatex failed, see {os.path.join(build, 'tapeout_form.log')}"
@@ -1275,23 +1275,23 @@ def docx_to_pdf(docx, pdf):
     """DOCX -> PDF with LibreOffice, or with Microsoft Word through PowerShell under WSL. Returns pdf or None."""
     if shutil.which("soffice"):
         r = subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", os.path.dirname(pdf), docx],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         made = os.path.splitext(os.path.join(os.path.dirname(pdf), os.path.basename(docx)))[0] + ".pdf"
         if os.path.isfile(made) and made != pdf:
             shutil.move(made, pdf)
         return pdf if os.path.isfile(pdf) else None
     if "microsoft" in os.uname().release.lower() and shutil.which("powershell.exe") and shutil.which("wslpath"):
         wt = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "[System.IO.Path]::GetTempPath()"],
-                            capture_output=True, text=True).stdout.strip()
-        tmp = os.path.join(subprocess.run(["wslpath", "-u", wt], capture_output=True, text=True).stdout.strip(),
+                            capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
+        tmp = os.path.join(subprocess.run(["wslpath", "-u", wt], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip(),
                            f"stg_docx_{os.getpid()}")
         os.makedirs(tmp, exist_ok=True)
         shutil.copy2(docx, os.path.join(tmp, "in.docx"))
-        win = subprocess.run(["wslpath", "-w", tmp], capture_output=True, text=True).stdout.strip()
+        win = subprocess.run(["wslpath", "-w", tmp], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
         ps = (f"$w=New-Object -ComObject Word.Application; $w.Visible=$false; "
               f"$d=$w.Documents.Open('{win}\\in.docx',$false,$true); $d.SaveAs2('{win}\\out.pdf',17); "
               f"$d.Close($false); $w.Quit()")
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=300)
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         out = os.path.join(tmp, "out.pdf")
         ok = os.path.isfile(out)
         if ok:
@@ -1300,6 +1300,14 @@ def docx_to_pdf(docx, pdf):
         shutil.rmtree(tmp, ignore_errors=True)
         return pdf if ok else None
     return None
+
+
+def safe_doc(fn, *args):
+    """Build a PDF document (signed form, tapeout report); an error there is reported, it never stops the run."""
+    try:
+        return fn(*args)
+    except Exception as e:                      # noqa: BLE001 - report every failure as a message
+        return None, f"not made: {type(e).__name__}: {e}"
 
 
 def safe_sign(fn, *args):
@@ -1554,10 +1562,10 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     """state of every process stage: [(n, stage, state DONE/TODO/WARN, evidence, next action)]"""
     rows = []
     rep = os.path.join(out_dir, "reports", "integration_report.json")
-    d = json.load(open(rep)) if os.path.isfile(rep) else {}
+    d = json.load(open(rep, encoding="utf-8")) if os.path.isfile(rep) else {}
     st = {c["id"]: c for c in d.get("checks", [])}
     passed = lambda *ids: bool(st) and all(st.get(i, {}).get("status") == "PASS" for i in ids)
-    chk = subprocess.run(["bash", os.path.join(TOOL_DIR, "check_deps.sh")], capture_output=True, text=True,
+    chk = subprocess.run(["bash", os.path.join(TOOL_DIR, "check_deps.sh")], capture_output=True, text=True, encoding="utf-8", errors="replace",
                          env=dict(os.environ, **({"PDK_ROOT": pdk_root} if pdk_root else {})))
     last = (chk.stdout.strip().splitlines() or [""])[-1] if chk.stdout else "check_deps.sh not run"
     rows.append(("DONE" if chk.returncode == 0 else "TODO", last.strip(), "bash check_deps.sh --install"))
@@ -1587,8 +1595,8 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
                  f"deck v{(d.get('deck') or {}).get('version')}" if dr else "not run", "run the tapeout without --skip-drc"))
     md5f = res(base + "_md5.txt") if base else None
     okmd5 = bool(md5f and os.path.isfile(md5f) and gds and os.path.isfile(gds)
-                 and open(md5f).read().split()[0] == md5_of(gds))
-    rows.append(("DONE" if okmd5 else "TODO", f"{open(md5f).read().strip()}" if okmd5 else "missing or not matching",
+                 and open(md5f, encoding="utf-8", errors="replace").read().split()[0] == md5_of(gds))
+    rows.append(("DONE" if okmd5 else "TODO", f"{open(md5f, encoding="utf-8", errors="replace").read().strip()}" if okmd5 else "missing or not matching",
                  "run the tapeout"))
     pre = os.path.join(out_dir, "reports", "tapeout_form_prefill.txt")
     pinfo = os.path.isfile(os.path.join(out_dir, "project_info.json")) or d.get("project_info_file")
@@ -1795,7 +1803,7 @@ def write_tapeout_report(d, out_dir, design_dir, pdk_root):
     open(texf, "w", encoding="utf-8").write("\n".join(l for l in L if l is not None) + "\n")
     for _ in range(2):
         r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "tapeout_report.tex"],
-                           cwd=build, capture_output=True, text=True)
+                           cwd=build, capture_output=True, text=True, encoding="utf-8", errors="replace")
     pdf = os.path.join(build, "tapeout_report.pdf")
     if r.returncode != 0 or not os.path.isfile(pdf):
         return None, f"pdflatex failed, see {os.path.join(build, 'tapeout_report.log')}"
@@ -1810,7 +1818,7 @@ def form_only(a):
     if not os.path.isfile(rep):
         print(f"ERROR: {rep} not found - run the tapeout first")
         return 2
-    d = json.load(open(rep))
+    d = json.load(open(rep, encoding="utf-8"))
     if a.deliverable:
         d["deliverable"] = a.deliverable
         json.dump(d, open(rep, "w"), indent=1, default=str)
@@ -1826,7 +1834,7 @@ def form_only(a):
         d["requisition"] = parse_requisition(d["requisition"]["file"])
     path, size, md5 = write_form_prefill(d, a.out_dir, gds, a.design_dir)
     sig = find_signature(d.get("signature"), a.design_dir)
-    pdf, msg = write_signed_form(d, a.out_dir, gds, a.design_dir, sig)
+    pdf, msg = safe_doc(write_signed_form, d, a.out_dir, gds, a.design_dir, sig)
     print(f"tapeout form: {pdf or '-'}  {msg}")
     req = (d.get("requisition") or {}).get("file")
     if req and sig and os.path.isfile(req):
@@ -1847,11 +1855,11 @@ def form_only(a):
     up, supp = arrange_submission(a.out_dir, d["base"])
     print(f"submission/ (upload): {up}\nsubmission/supporting/: {supp}")
     pdk_root = d.get("pdk_root") or a.pdk_root
-    rpt, rmsg = write_tapeout_report(d, a.out_dir, a.design_dir, pdk_root)
+    rpt, rmsg = safe_doc(write_tapeout_report, d, a.out_dir, a.design_dir, pdk_root)
     print(f"tapeout report: {rpt or '-'}  {rmsg}\n")
     print_status(a.design_dir, a.out_dir, pdk_root)
     md5_file = os.path.join(os.path.dirname(gds), d["base"] + "_md5.txt")
-    listed = open(md5_file).read().split()[0] if os.path.isfile(md5_file) else None
+    listed = open(md5_file, encoding="utf-8", errors="replace").read().split()[0] if os.path.isfile(md5_file) else None
     print(f"wrote {path}\n  GDSII {gds}\n  size {size} bytes, md5 {md5}"
           + (f" (matches {os.path.basename(md5_file)})" if listed == md5 else
              f"  WARNING: {os.path.basename(md5_file)} says {listed}" if listed else ""))
@@ -1961,7 +1969,7 @@ def main():
     run.say(f"  checklist  {os.path.join(a.out_dir, 'reports', 'tapeout_checklist.md')}")
     run.say(f"  submission {os.path.join(a.out_dir, 'submission')}: {sorted(os.listdir(os.path.join(a.out_dir, 'submission')))}")
     if not a.skip_drc:
-        rpt, rmsg = write_tapeout_report(run.data, a.out_dir, a.design_dir, a.pdk_root)
+        rpt, rmsg = safe_doc(write_tapeout_report, run.data, a.out_dir, a.design_dir, a.pdk_root)
         run.say(f"  tapeout report: {rpt or '-'} ({rmsg})")
     state = "FAIL" if run.failed else ("INCOMPLETE" if a.skip_drc else "PASS")
     if state == "PASS":

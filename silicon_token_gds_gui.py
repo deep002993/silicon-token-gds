@@ -35,6 +35,7 @@ import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ.setdefault("PYTHONUTF8", "1")      # child runs: UTF-8 file I/O whatever the system locale
 TOOL = os.path.join(HERE, "silicon_token_gds.py")
 CHECK = os.path.join(HERE, "check_deps.sh")
 
@@ -258,7 +259,7 @@ def open_path(path):
     """open a folder or file with the desktop (Windows Explorer under WSL)."""
     try:
         if IS_WSL and shutil.which("explorer.exe"):
-            win = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True).stdout.strip()
+            win = subprocess.run(["wslpath", "-w", path], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
             subprocess.Popen(["explorer.exe", win])
         elif shutil.which("xdg-open"):
             subprocess.Popen(["xdg-open", path])
@@ -414,7 +415,7 @@ def gui(design_dir):
         log.delete("1.0", "end")
         append(f"$ {' '.join(shlex.quote(c) for c in cmd)}\n\n")
         try:
-            p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
         except OSError as e:
             append(f"ERROR: {e}\n")
             return
@@ -687,14 +688,14 @@ def ensure_dependencies():
     if "--no-install" in sys.argv or os.environ.get("STG_NO_AUTO_INSTALL") == "1" or not os.path.isfile(CHECK):
         return
     env = dict(os.environ, PDK_ROOT=DEFAULT_PDK)
-    r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, env=env)
+    r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     if r.returncode == 0:
         return
     print(r.stdout.strip())
     if r.returncode == 1:
         print("Installing the missing dependencies (one time on this machine; sudo password may be asked) ...")
         subprocess.run(["bash", CHECK, "--install"], env=env)
-        r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, env=env)
+        r = subprocess.run(["bash", CHECK, "--quiet"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         print(r.stdout.strip())
     if r.returncode == 3:
         print("Set the PDK_ROOT field in the window (or export PDK_ROOT=<...>/open_pdks) before running the tapeout.")
