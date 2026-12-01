@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.5.1 (2026-12-01, portable)"
+TOOL_VERSION = "2.6 (2026-12-01, portable)"
 
 
 def find_pdk_root():
@@ -73,6 +73,50 @@ def find_pdk_root():
             if os.path.isdir(os.path.join(c, "sclc1d")):
                 return os.path.realpath(c)
     return env or os.path.join(home, "pdk", "scl_c1d_17092026", "open_pdks")
+# design-flow files the tool reads; a path given on the command line (or saved by the last full run) replaces the default
+INPUT_DEFAULTS = {"drc_summary": "step11_drc/reports/drc_summary.txt",
+                  "lvs_status": "step12_lvs/reports/lvs_status.txt",
+                  "padframe_log": "step10_gdsii/logs/padframe.log",
+                  "sdc": None,                     # sdc: default = every config/*.sdc
+                  "tapeout_docx": None}            # default: <design>/Tapeout_Submission_<SN>.docx
+INPUTS = {}
+
+
+def input_file(design_dir, key):
+    """path of a design-flow input file: --drc-summary / --lvs-status / --padframe-log / --sdc, else the default"""
+    if INPUTS.get(key):
+        return INPUTS[key]
+    rel = INPUT_DEFAULTS.get(key)
+    return os.path.join(design_dir or "", rel) if rel else None
+
+
+def short_path(path, design_dir):
+    """path relative to the design folder when it is inside it (for log lines)"""
+    try:
+        r = os.path.relpath(path, design_dir)
+        return path if r.startswith("..") else r
+    except ValueError:
+        return path
+
+
+def set_inputs(a):
+    """INPUTS from the command line; a file not given there is taken from the last full run (integration_report.json)
+    when it still exists, so --form-only and --status use the same files as the tapeout run"""
+    saved = {}
+    rep = os.path.join(a.out_dir, "reports", "integration_report.json")
+    if os.path.isfile(rep):
+        try:
+            saved = json.load(open(rep, encoding="utf-8")).get("input_files") or {}
+        except (OSError, ValueError):
+            saved = {}
+    for key in INPUT_DEFAULTS:
+        given = getattr(a, key, None)
+        if given:
+            INPUTS[key] = os.path.abspath(os.path.expanduser(given))
+        elif saved.get(key) and os.path.isfile(saved[key]):
+            INPUTS[key] = saved[key]
+
+
 NON_DRAWN = {28, 40, 999}            # prBoundary, dummy_pad marker, ignore_drc: not physical obstacles
 IGNORE_DRC = (999, 0)
 DIE_SIZES_UM = (1000, 2000, 3000, 4000, 5000)
@@ -256,12 +300,12 @@ def preflight(a, run):
               c999 + n999 <= 2, f"chip {c999} {dict(owners) or ''} + block {n999} = {c999 + n999}")
 
     # sign-off status of the design flow
-    status_files = [("signoff_drc", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS", "core DRC (step 11)"),
-                    ("signoff_lvs", "step12_lvs/reports/lvs_status.txt", r"PASS", "core LVS (step 12)")]
+    status_files = [("signoff_drc", input_file(a.design_dir, "drc_summary"), r"DRC:\s*PASS", "core DRC (step 11)"),
+                    ("signoff_lvs", input_file(a.design_dir, "lvs_status"), r"PASS", "core LVS (step 12)")]
     # step10_gdsii/logs/padframe.status is not checked (owner, 2026-12-01): the pad frame itself is verified on the
     # chip GDS (standard frame cell present and identical to the PDK frame)
-    for cid, rel, rx, what in status_files:
-        p = os.path.join(a.design_dir, rel)
+    for cid, p, rx, what in status_files:
+        rel = short_path(p, a.design_dir)
         if os.path.isfile(p):
             txt = open(p, errors="ignore").read()
             ok = re.search(rx, txt, re.M) is not None
@@ -269,8 +313,10 @@ def preflight(a, run):
             run.check(cid, "flow", f"{what} passed", ok or a.force, f"{rel}: {last[0][:90]}",
                       status=None if ok else ("WARN" if a.force else "FAIL"))
         else:
-            run.check(cid, "flow", f"{what} passed", a.force, f"{rel} not found",
-                      status="WARN" if a.force else "FAIL")
+            # designs that do not keep the 56-flow folders may not have this file: the run goes on (WARN); a file
+            # that exists but does not say PASS is still a FAIL. The final GDS gets the SCL DRC deck in stage 4.
+            run.check(cid, "flow", f"{what} passed", True, f"{rel} not found - confirm your {what} result yourself "
+                      f"(--{'drc-summary' if cid == 'signoff_drc' else 'lvs-status'} <file> to give it)", status="WARN")
     return tok, chip
 
 
@@ -774,6 +820,7 @@ def write_reports(a, run, drc_txt, md5_path):
 
     d["checks"] = run.checks
     d["tool_version"] = TOOL_VERSION
+    d["input_files"] = {k: input_file(a.design_dir, k) for k in INPUT_DEFAULTS}
     json.dump(d, open(os.path.join(rep, "integration_report.json"), "w"), indent=1, default=str)
 
     # submission folder: exactly the upload files
@@ -848,8 +895,8 @@ def pad_map(design_dir):
     """Pad use from the pad-frame log of the 56-flow (step10_gdsii/logs/padframe.log, merge_and_strap_padframe.py):
     list of (position, side, pad, cell, use) counter-clockwise from the lower-left corner, as in the SCL frame drawing
     (south left->right, east bottom->top, north right->left, west top->bottom). None if the log is missing."""
-    log = os.path.join(design_dir, "step10_gdsii", "logs", "padframe.log")
-    if not os.path.isfile(log):
+    log = input_file(design_dir, "padframe_log")
+    if not log or not os.path.isfile(log):
         return None
     sides = collections.OrderedDict((k, []) for k in "SENW")
     sig = {}
@@ -891,7 +938,10 @@ def load_project_info(out_dir, path=None):
 
 def sdc_frequency(design_dir):
     """clock frequency from the design SDC (create_clock -period, or 'set clk_period'), as text, or None"""
-    for f in sorted(glob.glob(os.path.join(design_dir or "", "config", "*.sdc"))):
+    files = [INPUTS["sdc"]] if INPUTS.get("sdc") else sorted(glob.glob(os.path.join(design_dir or "", "config", "*.sdc")))
+    for f in files:
+        if not os.path.isfile(f):
+            continue
         t = open(f, errors="ignore").read()
         m = re.search(r"set\s+clk_period\s+([\d.]+)", t) or re.search(r"create_clock[^\n]*-period\s+([\d.]+)", t)
         if m and float(m.group(1)) > 0:
@@ -1470,8 +1520,9 @@ def sign_tapeout_submission(src, signature, out_dir, d, height_cm=1.6):
 
 
 def find_tapeout_docx(design_dir, sn, given=None):
+    given = given or INPUTS.get("tapeout_docx")
     if given:
-        return os.path.abspath(given)
+        return os.path.abspath(given) if os.path.isfile(given) else None
     p = os.path.join(design_dir or "", f"Tapeout_Submission_{sn}.docx")
     return p if os.path.isfile(p) else None
 
@@ -1570,14 +1621,15 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     last = (chk.stdout.strip().splitlines() or [""])[-1] if chk.stdout else "check_deps.sh not run"
     rows.append(("DONE" if chk.returncode == 0 else "TODO", last.strip(), "bash check_deps.sh --install"))
     flow = []
-    for what, rel, rx in (("DRC", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS"),
-                          ("LVS", "step12_lvs/reports/lvs_status.txt", r"PASS")):
-        p = os.path.join(design_dir, rel)
+    for what, key, rx in (("DRC", "drc_summary", r"DRC:\s*PASS"), ("LVS", "lvs_status", r"PASS")):
+        p = input_file(design_dir, key)
         flow.append((what, os.path.isfile(p) and re.search(rx, open(p, errors="ignore").read(), re.M) is not None))
     rows.append(("DONE" if all(ok for _, ok in flow) else "TODO", ", ".join(f"{w} {'PASS' if ok else 'missing/FAIL'}"
                                                                            for w, ok in flow),
                  "finish the design flow (make all; make padframe)"))
     tok = sorted(glob.glob(os.path.join(design_dir, "OS[0-9][0-9][0-9][0-9].gds")))
+    if not tok and os.path.isfile((d.get("token") or {}).get("file") or ""):
+        tok = [d["token"]["file"]]                       # block kept outside the design root
     req = sorted(glob.glob(os.path.join(design_dir, "Silicon_Number_Requisition*.docx")))
     rows.append(("DONE" if tok else "TODO", f"block {os.path.basename(tok[0]) if tok else 'missing'}; requisition "
                                             f"{os.path.basename(req[0]) if req else 'missing (optional)'}",
@@ -1596,7 +1648,7 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     md5f = res(base + "_md5.txt") if base else None
     okmd5 = bool(md5f and os.path.isfile(md5f) and gds and os.path.isfile(gds)
                  and open(md5f, encoding="utf-8", errors="replace").read().split()[0] == md5_of(gds))
-    rows.append(("DONE" if okmd5 else "TODO", f"{open(md5f, encoding="utf-8", errors="replace").read().strip()}" if okmd5 else "missing or not matching",
+    rows.append(("DONE" if okmd5 else "TODO", f"{open(md5f, encoding='utf-8', errors='replace').read().strip()}" if okmd5 else "missing or not matching",
                  "run the tapeout"))
     pre = os.path.join(out_dir, "reports", "tapeout_form_prefill.txt")
     pinfo = os.path.isfile(os.path.join(out_dir, "project_info.json")) or d.get("project_info_file")
@@ -1887,7 +1939,8 @@ def main():
     ap.add_argument("--frame-gds", help="default: <pdk>/../PadFrame_C1D/pad_frame_gds/frame<N>mmx<N>mm.gds")
     ap.add_argument("--grid", type=float, default=0.005)
     ap.add_argument("--out-dir")
-    ap.add_argument("--force", action="store_true", help="continue when flow sign-off status files are missing/failing")
+    ap.add_argument("--force", action="store_true",
+                    help="continue when a core DRC/LVS result file does not say PASS (a missing file is only a WARN)")
     ap.add_argument("--skip-drc", action="store_true")
     ap.add_argument("--skip-supplement", action="store_true")
     ap.add_argument("--signature", help="signature image for the tapeout form (default: signature.jpeg/.jpg/.png in the "
@@ -1898,6 +1951,13 @@ def main():
                                           "(default <design>/Tapeout_Submission_<SN>.docx)")
     ap.add_argument("--deliverable", choices=sorted(DELIVERABLES),
                     help="tapeout form section 7: 20+20 (20 dies + 20 COB packages), 40-dies, 40-packages")
+    ap.add_argument("--drc-summary", dest="drc_summary",
+                    help="core DRC result (must contain 'DRC: PASS'); default <design>/step11_drc/reports/drc_summary.txt")
+    ap.add_argument("--lvs-status", dest="lvs_status",
+                    help="core LVS result (must contain 'PASS'); default <design>/step12_lvs/reports/lvs_status.txt")
+    ap.add_argument("--padframe-log", dest="padframe_log",
+                    help="pad-frame log with the pad use (form section 6); default <design>/step10_gdsii/logs/padframe.log")
+    ap.add_argument("--sdc", help="design SDC for the clock-frequency check (form section 2); default <design>/config/*.sdc")
     ap.add_argument("--status", action="store_true", help="show the state of every tapeout stage and the next action")
     ap.add_argument("--force-rebuild", action="store_true",
                     help="rebuild a version whose echiphub form is already filled (the GDS md5 will change)")
@@ -1907,6 +1967,7 @@ def main():
 
     a.design_dir = os.path.abspath(a.design_dir)
     a.out_dir = os.path.abspath(a.out_dir or os.path.join(a.design_dir, "step14_tapeout"))
+    set_inputs(a)
     if a.status:
         return print_status(a.design_dir, a.out_dir, a.pdk_root)
     if a.form_only:

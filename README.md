@@ -150,6 +150,19 @@ The window fills every field from the design folder:
 - **Design name:** from the last run, the Makefile `DESIGN_NAME`, or the folder name (`56_matrix_vector_engine` →
   `MatrixVectorEngine`).
 - **Chip GDS:** `step10_gdsii/results/chip_top_with_padframe.gds`.
+- **Core DRC / LVS result:** `step11_drc/reports/drc_summary.txt`, `step12_lvs/reports/lvs_status.txt`.
+- **Pad-frame log / SDC (optional):** `step10_gdsii/logs/padframe.log`, `config/*.sdc`.
+
+A file that is not at its usual place is searched in the design folder and filled in automatically (the match whose
+content looks right: `DRC: PASS`, `PASS`, a pad table, a `create_clock`). Every file field has **Browse...**, and
+the block, chip GDS, requisition, downloaded tapeout form, signature, DRC, LVS, pad-frame log and SDC fields also have **Search**: it lists every
+matching file in the design folder, best first, with its date and what it says (red = content does not look
+right), and you pick one.
+
+**Any folder layout works.** The folders above are only where the tool looks first. If your files are elsewhere
+(e.g. `final/my_chip.gds`, `signoff/drc_result.txt`, `forms/Silicon_Number_Requisition_OS0162.docx`), they are
+found by the search or picked with Browse; on the command line give them with `--chip-gds`, `--token-gds`,
+`--requisition`, `--tapeout-docx`, `--signature`, `--drc-summary`, `--lvs-status`, `--padframe-log`, `--sdc`.
 - **Date:** today.
 - **Version:** from the last run (v0 the first time).
 - **PDK:** `$PDK_ROOT`.
@@ -277,6 +290,13 @@ Defaults:
 - **Date:** today.
 - **Block placement:** automatic, at the free spot with the largest clearance (`--place X,Y` to fix it).
 - **Requisition form:** `Silicon_Number_Requisition*.docx` in the design folder (`--requisition`).
+- **Core DRC result:** `<design>/step11_drc/reports/drc_summary.txt`, must contain `DRC: PASS` (`--drc-summary`).
+- **Core LVS result:** `<design>/step12_lvs/reports/lvs_status.txt`, must contain `PASS` (`--lvs-status`).
+- **Pad-frame log:** `<design>/step10_gdsii/logs/padframe.log`, pad use for form section 6 (`--padframe-log`).
+- **SDC:** every `<design>/config/*.sdc`, clock frequency check for form section 2 (`--sdc`).
+
+The files used by a full run are saved in `reports/integration_report.json`, so `--form-only` and `--status` use
+the same files without giving the options again.
 
 Needs python3 with the KLayout module (`import pya`) and the `klayout` binary (the SCL deck runs in `klayout -b`).
 Exit code 0 means every check passed; 1 means a FAIL (see `logs/tapeout.log`); 2 means bad arguments.
@@ -309,7 +329,7 @@ Exit code 0 means every check passed; 1 means a FAIL (see `logs/tapeout.log`); 2
 | deck lines 93-122 | layer-999 (ignore_drc) polygons ≤ 2 |
 | 5 / 6 | die 1-5 mm square, standard frame cell `frame<N>mmx<N>mm` present and identical to the PDK frame |
 | 7 / 8 | CoB package from Annexure-I; delivery option is an ACTION item |
-| flow | step11 DRC and step12 LVS status files PASS (`--force` turns these into WARN); `step10_gdsii/logs/padframe.status` is not checked - the pad frame is verified on the chip GDS itself |
+| flow | core DRC result (`--drc-summary`) and core LVS result (`--lvs-status`) PASS - a missing file is only a WARN (designs that do not keep the 56-flow folders still run), a file that does not say PASS is a FAIL unless `--force`; `step10_gdsii/logs/padframe.status` is not checked - the pad frame is verified on the chip GDS itself |
 
 ## Layer 999 and the SCL logo
 The SCL_C1D_PDK_17092026 frames already carry one layer-999 box inside `OS_SCL_logo`. The Silicon No. block brings a

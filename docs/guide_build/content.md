@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.5.1 (1 December 2026) |
+| Version | 2.6 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -211,6 +211,17 @@ Read the fields from top to bottom. Usually you only check these:
 | Date | Today, as `ddmmyyyy` |
 | Deliverables | Usually `20+20` (20 dies + 20 packages) |
 | Signature image | Your own signature, not the example |
+| Tapeout form from echiphub | Empty until you download it (Step 7) |
+| Core DRC / LVS result | Found by itself; must say PASS |
+| Pad-frame log, SDC | Optional; found by itself |
+
+Your files can be in any folder of your design: the usual places (`step10_gdsii`, `step11_drc` ...) are only
+where the tool looks first. If a file is somewhere else, the tool searches the design folder and fills in
+the best match. If the core DRC or LVS result is missing, the run still goes on and shows a WARN. Press **Search** next to a field to see every
+matching file with its date and what it says (red means the content does not look right, for example no
+PASS line), then pick one and press **Use**. **Browse...** lets you pick any file yourself.
+
+![The Search list for the core DRC result: the best match first, red lines do not say PASS](images/gui_search.png)
 
 The blue lines under the fields show what the tool found: the requisition data and the flow status
 (core DRC and LVS must both say PASS).
@@ -394,6 +405,10 @@ Useful options:
 | `--form-only` | Only remake forms and signatures |
 | `--deliverable 20+20` | Section 7 option of the form |
 | `--signature <file>` | Your signature image |
+| `--drc-summary <file>` | Core DRC result (default: step 11) |
+| `--lvs-status <file>` | Core LVS result (default: step 12) |
+| `--padframe-log <file>` | Pad-frame log (form section 6) |
+| `--sdc <file>` | SDC for the clock frequency |
 | `--status` | Show the stage list and the next step |
 
 Exit code 0 means every check passed, 1 means a FAIL (see `logs/tapeout.log`), 2 means a wrong option.

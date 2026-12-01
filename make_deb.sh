@@ -165,6 +165,12 @@ if [ -f "$HERE/signature.jpeg" ] && cmp -s "$HERE/signature.jpeg" "$APP/signatur
 if grep -rIlE '[A-Za-z0-9._-]+@(nielit\.ac\.in|gmail\.com)|(^|[^0-9])[6-9][0-9]{9}([^0-9]|$)' "$R" >/dev/null; then
     echo "ERROR: personal e-mail / phone number in the package:"; grep -rInE '@(nielit\.ac\.in|gmail\.com)' "$R" | head; fail=1; fi
 for f in "$APP"/*.py; do python3 -m py_compile "$f" || fail=1; done
+# Ubuntu 22.04 runs Python 3.10: the sources must parse there too (no 3.12-only syntax such as nested f-string quotes)
+for f in "$APP"/*.py; do
+    for py in python3.10 python3.11; do
+        command -v $py >/dev/null && { $py -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" || { echo "$py syntax error: $f"; fail=1; }; }
+    done
+done
 find "$APP" -name __pycache__ -prune -exec rm -rf {} +
 for f in "$APP"/*.sh "$R"/usr/bin/* "$R"/DEBIAN/post*; do sh -n "$f" 2>/dev/null || bash -n "$f" || fail=1; done
 command -v desktop-file-validate >/dev/null && { desktop-file-validate "$R/usr/share/applications/silicon-token-gds.desktop" || fail=1; }
