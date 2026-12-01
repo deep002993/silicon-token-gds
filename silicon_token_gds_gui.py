@@ -406,20 +406,34 @@ UI_SIZE_MIN, UI_SIZE_MAX = 8, 20
 UI_CONF = os.path.join(os.path.expanduser("~"), ".config", "silicon_token_gds", "gui.json")
 
 
+def load_ui():
+    try:
+        d = json.load(open(UI_CONF, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_ui(**kw):
+    """merge window settings (font_size, log_sash) into ~/.config/silicon_token_gds/gui.json"""
+    d = load_ui()
+    d.update(kw)
+    try:
+        os.makedirs(os.path.dirname(UI_CONF), exist_ok=True)
+        json.dump(d, open(UI_CONF, "w", encoding="utf-8"))
+    except OSError:
+        pass
+
+
 def load_ui_size():
     try:
-        n = int(json.load(open(UI_CONF, encoding="utf-8")).get("font_size", UI_SIZE_DEFAULT))
-        return min(UI_SIZE_MAX, max(UI_SIZE_MIN, n))
-    except (OSError, ValueError, TypeError, AttributeError):
+        return min(UI_SIZE_MAX, max(UI_SIZE_MIN, int(load_ui().get("font_size", UI_SIZE_DEFAULT))))
+    except (ValueError, TypeError):
         return UI_SIZE_DEFAULT
 
 
 def save_ui_size(n):
-    try:
-        os.makedirs(os.path.dirname(UI_CONF), exist_ok=True)
-        json.dump({"font_size": n}, open(UI_CONF, "w", encoding="utf-8"))
-    except OSError:
-        pass
+    save_ui(font_size=n)
 
 
 # ------------------------------------------------------------------------------------------- text mode
@@ -505,6 +519,7 @@ def gui(design_dir):
         w = min(sw - 60, max(1180, int(1180 * ui["size"] / 10)))      # 1180 px at the old 10 pt, grows with the text
         h = min(sh_ - 90, max(860, root.winfo_reqheight()))
         root.geometry(f"{w}x{h}")
+        root.after(80, place_sash)
 
     apply_size(ui["size"], save=False)
     for seq, step in (("<Control-plus>", 1), ("<Control-equal>", 1), ("<Control-KP_Add>", 1),
@@ -597,8 +612,50 @@ def gui(design_dir):
         ttk.Button(bb, text="Use", command=use).pack(side="right", padx=6)
         top.grab_set()
 
+    # ---- layout: the inputs (upper) and the status lines + buttons + log (lower) share the window through a divider
+    # that can be dragged (double-click: big log / normal): the buttons always stay visible; position kept in gui.json
+    ttk.Label(root, textvariable=status_var, relief="sunken", anchor="w", padding=(8, 3)).pack(fill="x", side="bottom")
+    paned = tk.PanedWindow(root, orient="vertical", sashwidth=9, sashrelief="raised", bd=0, opaqueresize=True,
+                           sashcursor="sb_v_double_arrow")
+    paned.pack(fill="both", expand=True)
+    upper = ttk.Frame(paned)
+    lower = ttk.Frame(paned)
+    paned.add(upper, stretch="never", minsize=0)
+    paned.add(lower, stretch="always", minsize=70)
+    sash = {"user": load_ui().get("log_sash")}      # y of the divider chosen by the user (None: fit the inputs)
+
+    def place_sash():
+        root.update_idletasks()
+        full = upper.winfo_reqheight()
+        # the lower part never gets smaller than status lines + buttons + 4 log lines
+        paned.paneconfigure(lower, minsize=max(70, lower.winfo_reqheight() - log.winfo_reqheight() + 4 * mono.metrics("linespace")))
+        y = full if sash["user"] is None else max(0, min(int(sash["user"]), full))
+        try:
+            paned.sash_place(0, 0, y)
+        except tk.TclError:
+            pass
+
+    def sash_released(_=None):
+        try:
+            y = paned.sash_coord(0)[1]
+        except tk.TclError:
+            return
+        sash["user"] = None if y >= upper.winfo_reqheight() - 4 else y
+        save_ui(log_sash=sash["user"])
+
+    def sash_toggle(_=None):
+        try:
+            y = paned.sash_coord(0)[1]
+        except tk.TclError:
+            return
+        sash["user"] = None if y < upper.winfo_reqheight() // 3 else 0      # small log -> big log -> back
+        save_ui(log_sash=sash["user"])
+        place_sash()
+    paned.bind("<ButtonRelease-1>", sash_released)
+    paned.bind("<Double-Button-1>", sash_toggle)
+
     # ---- form
-    frm = ttk.LabelFrame(root, text=" Inputs (prefilled from the design folder) ", padding=8)
+    frm = ttk.LabelFrame(upper, text=" Inputs (prefilled from the design folder) ", padding=8)
     frm.pack(fill="x", padx=10, pady=(10, 4))
     for r, (key, label, kind, hlp) in enumerate(FIELDS):
         ttk.Label(frm, text=label).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
@@ -643,10 +700,10 @@ def gui(design_dir):
     ttk.Label(opt, textvariable=size_var, width=6, anchor="center").pack(side="left")
     ttk.Button(opt, text="A+", width=3, command=lambda: apply_size(ui["size"] + 1)).pack(side="left")
 
-    ttk.Label(root, textvariable=info_var, justify="left", foreground="#1f3d7a", padding=(12, 2)).pack(fill="x")
+    ttk.Label(lower, textvariable=info_var, justify="left", foreground="#1f3d7a", padding=(12, 2)).pack(fill="x")
 
     # ---- buttons
-    bar = ttk.Frame(root, padding=(10, 4))
+    bar = ttk.Frame(lower, padding=(10, 4))
     bar.pack(fill="x")
 
     def append(text):
@@ -843,7 +900,7 @@ def gui(design_dir):
             sorted(glob.glob(os.path.join(out, "results", "*_drc.txt")))
         show_file(os.path.relpath(found[-1], out) if found else os.path.join("results", "(no _drc.txt)"), "DRC report")
 
-    bar2 = ttk.Frame(root, padding=(10, 0, 10, 4))
+    bar2 = ttk.Frame(lower, padding=(10, 0, 10, 4))
     bar2.pack(fill="x", after=bar)
     def show_status():
         v = values()
@@ -888,13 +945,14 @@ def gui(design_dir):
         ttk.Button(bar2, text=text, command=cmd).pack(side="left", padx=3)
 
     # ---- log
-    log = ScrolledText(root, font=mono, height=10, wrap="none")
+    ttk.Label(lower, text="Log  -  drag the bar under the inputs to make it larger or smaller (double-click that bar: big log / normal)",
+              foreground="#666", padding=(12, 2, 0, 0)).pack(fill="x")
+    log = ScrolledText(lower, font=mono, height=10, wrap="none")
     log.pack(fill="both", expand=True, padx=10, pady=(2, 4))
     for tag, col in (("pass", "#1a7f37"), ("fail", "#c62828"), ("warn", "#b26a00"), ("action", "#1f4fbf"),
                      ("head", "#000000")):
         log.tag_configure(tag, foreground=col)
     log.tag_configure("head", font=mono_bold)
-    ttk.Label(root, textvariable=status_var, relief="sunken", anchor="w", padding=(8, 3)).pack(fill="x", side="bottom")
 
     log.insert("end", "1. Design folder: Browse... (or start with:  python3 silicon_token_gds_gui.py <design folder>)\n"
                       "2. Check the prefilled values (blue text: requisition form and flow status)\n"
@@ -918,6 +976,16 @@ def gui(design_dir):
             os.makedirs(effective_out(v), exist_ok=True)
             stream(build_cmd(v), effective_out(v), "Tapeout")
         root.after(800, autorun_full)
+    elif os.environ.get("STG_GUI_AUTORUN", "").startswith("sash:"):     # place the divider like a drag (testing)
+        root.after(900, lambda: (sash.update(user=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])), place_sash()))
+    elif os.environ.get("STG_GUI_AUTORUN", "").startswith("drag:"):     # mouse drag of the divider (testing)
+        def drag_test(to=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])):
+            y0 = paned.sash_coord(0)[1]
+            paned.event_generate("<ButtonPress-1>", x=60, y=y0 + 4)
+            paned.event_generate("<B1-Motion>", x=60, y=to, state=256)
+            paned.event_generate("<ButtonRelease-1>", x=60, y=to, state=256)
+            root.after(300, lambda: print("DRAG", y0, "->", paned.sash_coord(0)[1], "saved", load_ui().get("log_sash"), flush=True))
+        root.after(1200, drag_test)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("size:"):     # set the text size like A-/A+ (testing)
         root.after(700, lambda: apply_size(int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1]), save=False) or root.after(300, fit_window))
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("search:"):   # open one Search dialog (testing)

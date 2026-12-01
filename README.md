@@ -184,6 +184,9 @@ Notes:
 - **Show command** copies the equivalent command line.
 - **Text size:** **A-** / **A+** at the end of the option row (or Ctrl + / Ctrl -; Ctrl 0 = default 11 pt) makes
   all text in the window larger or smaller. The size is remembered in `~/.config/silicon_token_gds/gui.json`.
+- **Bigger log:** drag the bar under the inputs upwards to make the log larger (the input rows fold away; the
+  buttons stay visible), or double-click the bar to switch between a big log and the normal view. The position is
+  remembered like the text size.
 - **Test run** skips the DRC and writes to `step14_tapeout/test_run`, so the real `submission/` folder is never touched.
 - Before replacing existing upload files, the window asks first.
 - The values of each run are saved in `step14_tapeout/tapeout_settings.json` and loaded next time.
