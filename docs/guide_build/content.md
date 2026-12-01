@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.5 (1 December 2026) |
+| Version | 2.5.1 (1 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -115,9 +115,40 @@ This command:
 
 After this you have a menu entry **Silicon Token GDS** (on Windows it appears in the Start menu) and the
 commands `silicon-token-gds-gui` (window) and `silicon-token-gds` (command line).
-To remove it: `sudo apt remove silicon-token-gds-tool`.
+### 5.2 Update or remove the Debian package
 
-### 5.2 Option B — Zip folder (no installation)
+**Update to a new version.** Download the newest package and install it over the old one. Your design
+folders, results and saved settings are kept.
+
+```bash
+U=https://github.com/deep002993/silicon-token-gds
+wget -O silicon_token_gds_tool.deb \
+    $U/releases/latest/download/silicon_token_gds_tool.deb
+sudo apt install ./silicon_token_gds_tool.deb
+dpkg -l silicon-token-gds-tool
+```
+
+This command:
+
+- `wget` downloads the latest release (the link always points to the newest version).
+- `sudo apt install ./silicon_token_gds_tool.deb` replaces the installed version with the new one.
+- `dpkg -l` shows the installed version in the third column (for example `2.5.1`).
+
+**Remove the tool.**
+
+```bash
+sudo apt remove silicon-token-gds-tool
+sudo apt autoremove
+```
+
+This command:
+
+- `apt remove` deletes the tool (`/opt/silicon_token_gds`, the commands and the menu entry). Your design
+  folders and everything in `step14_tapeout/` stay untouched.
+- `apt autoremove` (optional) also removes the packages that were installed only for this tool, such as
+  LaTeX. apt lists them first and asks before it removes anything.
+
+### 5.3 Option B — Zip folder (no installation)
 
 ```bash
 unzip silicon_token_gds_01122026.zip -d ~/tools
@@ -126,7 +157,7 @@ python3 ~/tools/silicon_token_gds/silicon_token_gds_gui.py
 
 On the first start the tool checks what is missing and installs it (it asks once for your sudo password).
 
-### 5.3 The SCL PDK
+### 5.4 The SCL PDK
 
 The PDK needs your echiphub login, so the tool does not download it. Install it as usual (for example
 `~/pdk/scl_c1d_17092026/open_pdks`). The tool finds it by itself in `$PDK_ROOT`, `~/pdk/*/open_pdks` or
@@ -136,7 +167,7 @@ The PDK needs your echiphub login, so the tool does not download it. Install it 
 export PDK_ROOT=/path/to/open_pdks
 ```
 
-### 5.4 Your signature
+### 5.5 Your signature
 
 The tool signs the forms with an image. The package only contains an **example signature**. Use your own:
 put a scan named `signature.jpeg` (or `.jpg` / `.png`) in your design folder, or choose it in the

@@ -145,6 +145,8 @@ if [ "$1" = configure ]; then
     command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
     echo "Silicon Token GDS installed. Once per user run:  silicon-token-gds-setup"
     echo "Then start:  silicon-token-gds-gui <design folder>   (or the menu entry 'Silicon Token GDS')"
+    echo "Update later: download the new silicon_token_gds_tool.deb, then  sudo apt install ./silicon_token_gds_tool.deb"
+    echo "Remove:       sudo apt remove silicon-token-gds-tool   (your design folders are not touched)"
 fi
 exit 0
 EOF

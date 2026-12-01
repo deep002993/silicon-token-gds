@@ -20,7 +20,21 @@ silicon-token-gds-gui ~/designs/<design>           # or the menu entry "Silicon 
 ```
 The tool is installed read-only in `/opt/silicon_token_gds`. Its `signature.jpeg` is the example signature:
 choose your own in the GUI, or put `signature.jpeg` in the design folder (that folder is searched first).
-`silicon-token-gds` is the command-line version. Remove the package with `sudo apt remove silicon-token-gds-tool`.
+`silicon-token-gds` is the command-line version.
+
+**Update** to a new version (your designs, results and settings are kept):
+```bash
+wget -O silicon_token_gds_tool.deb \
+    https://github.com/deep002993/silicon-token-gds/releases/latest/download/silicon_token_gds_tool.deb
+sudo apt install ./silicon_token_gds_tool.deb
+dpkg -l silicon-token-gds-tool                     # shows the installed version
+```
+
+**Remove** the tool (your design folders and `step14_tapeout/` are not touched):
+```bash
+sudo apt remove silicon-token-gds-tool
+sudo apt autoremove                                # optional: also remove LaTeX etc. installed only for it
+```
 
 ## Install on another laptop (portable)
 
