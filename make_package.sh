@@ -20,7 +20,7 @@ ZIP="$OUT/${NAME}_$(date +%d%m%Y).zip"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
-FILES=(silicon_token_gds.py silicon_token_gds_gui.py check_deps.sh make_package.sh make_deb.sh drc_supplement.drc
+FILES=(silicon_token_gds.py silicon_token_gds_gui.py apply_scl_frame.py padframe_log.py check_deps.sh make_package.sh make_deb.sh drc_supplement.drc
        echiphub_portal.py echiphub_chrome.sh README.md example_signature.jpeg)
 mkdir -p "$STAGE/$NAME"
 for f in "${FILES[@]}"; do

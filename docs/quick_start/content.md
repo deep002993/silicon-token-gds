@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Tool | Silicon Token GDS 2.9 (window mode) |
+| Tool | Silicon Token GDS 2.12 (window mode) |
 | Time | about 15 minutes (the DRC check alone takes 2–5 minutes) |
 | You get | the 4 files to upload on echiphub |
 
@@ -102,6 +102,8 @@ That's it. Your design is submitted.
 |---|---|
 | A red **FAIL** line | Read the line; it says what is wrong |
 | A field is empty | Press **Search** or **Browse...** |
+| Pad-frame log empty | Press **Build** on that row |
+| Yellow **WARN** about the block file | The tool fixed it by itself; keep the original `OSxxxx.gds` from echiphub |
 | Text too small | Press **A+** |
 | Log too small | Drag the bar under the inputs up |
 | Still stuck | Send `step14_tapeout/logs/tapeout.log` |

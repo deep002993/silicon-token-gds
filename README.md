@@ -68,7 +68,7 @@ python3 $STG/silicon_token_gds_gui.py <design>         # first start: checks and
   (`signature.jpeg/.jpg/.png` in the tool folder or the design folder, or the GUI "Signature image" field).
 - Saved GUI settings (`<design>/step14_tapeout/tapeout_settings.json`) are re-based when a design folder is moved
   or copied; paths that do not exist on the new machine fall back to the prefill.
-- echiphub portal automation (`echiphub_chrome.sh`, `echiphub_portal.py`) needs WSL + Google Chrome on Windows; it is
+- echiphub portal automation (`echiphub_*.sh`, `echiphub_portal.py`) needs WSL + Google Chrome on Windows; it is
   optional and not needed for the tapeout files.
 - `make_package.sh` builds the zip for another laptop (personal signature replaced by the example signature).
 
@@ -363,7 +363,58 @@ Exit code 0 means every check passed; 1 means a FAIL (see `logs/tapeout.log`); 2
 | deck lines 93-122 | layer-999 (ignore_drc) polygons ≤ 2 |
 | 5 / 6 | die 1-5 mm square, standard frame cell `frame<N>mmx<N>mm` present and identical to the PDK frame |
 | 7 / 8 | CoB package from Annexure-I; delivery option is an ACTION item |
-| flow | core DRC result (`--drc-summary`) and core LVS result (`--lvs-status`) PASS - a missing file is only a WARN (designs that do not keep the 56-flow folders still run), a file that does not say PASS is a FAIL unless `--force`; `step10_gdsii/logs/padframe.status` is not checked - the pad frame is verified on the chip GDS itself |
+| flow | core DRC result (`--drc-summary`: `DRC: PASS`, `0 rule violations`, or only `@GUIDELINE` items) and core LVS result (`--lvs-status`: `LVS: PASS` or the SCL LVS deck's `Netlists match`) PASS - a missing file is only a WARN (designs that do not keep the 56-flow folders still run), a file that does not say PASS is a FAIL unless `--force`; `step10_gdsii/logs/padframe.status` is not checked - the pad frame is verified on the chip GDS itself |
+
+## Build the pad-frame log (pad use for tape-out form section 6)
+
+If your flow writes no pad-frame log (or one the tool cannot read), press **Build** next to the **Pad-frame log**
+field, or run `silicon-token-gds-padlog --design-dir <design>` (`python3 $STG/padframe_log.py ...`). It searches the
+design folder, shows which files it found, and builds the log step by step in the log window:
+1. **Files:** the chip GDS with the pad frame, the SCL frame GDS of the die size, and - if present - a routed DEF
+   that contains the pad instances.
+2. **Pads:** every pad of the chip, named PAD1 ... PAD44 / PVDD01 / PVSS01 from the frame GDS labels.
+3. **Signals:** from the routed DEF nets (chip port -> pad), or, without such a DEF, from the metal1 / via1 / metal2
+   connectivity of the chip GDS (core pin label -> pad it reaches; labels inside library cells are ignored).
+4. **Write:** `<design>/step14_tapeout/padframe_generated.log`, read back with the tool's own reader
+   (`PADFRAME LOG: PASS`), and put into the Pad-frame log field.
+
+## Chip with pads placed one by one (OpenROAD / OpenLane pad placement)
+
+Some flows place the SCL pad cells one by one on the slots of the standard frame instead of using the frame GDS.
+The pads are right, but the chip has no SCL frame cell `frameNmmxNmm`: the SCL logo `OS_SCL_logo` (the chip
+orientation mark for bonding), the frame rings, boundary and markers are missing, and the check "standard pad frame
+cell present" fails. `apply_scl_frame.py` (Debian package: `silicon-token-gds-frame`) fixes this without changing
+the design:
+
+```bash
+silicon-token-gds-frame --chip chip.gds --out chip_sclframe.gds --snap-pad-pins
+#  or: python3 $STG/apply_scl_frame.py --chip chip.gds --out chip_sclframe.gds --snap-pad-pins
+```
+- Every pad must sit exactly on a pad position of the SCL frame and be an unedited SCL I/O pad; otherwise it stops.
+- The hand-placed pad instances are replaced by the SCL frame cell (own shapes, logo, pads). Pads that the design
+  replaced by other SCL pads (e.g. IPAD20 inputs, OPAD04 outputs - frame document, step 3) are put into the frame
+  at the same place. The tape-out tool accepts such a frame and lists the replaced pads.
+- `--snap-pad-pins`: pin squares drawn on the bond pads by the pad-placement script are often off the 0.005 um grid;
+  they are snapped (at most 2.5 nm, they must stay on the pad metal) and listed.
+- A self-check compares every layer with the input: only the frame's own shapes and the logo may be new.
+  The input GDS is never changed. Then run the SCL DRC deck (and LVS) on the output and use it as Chip GDS.
+
+## Silicon No. block file with the wrong top cell (`OSxxxx_SN`)
+
+SCL's block `OSxxxx.gds` has one top cell named exactly the Silicon No. (`OS0310`). Inside the final GDS this tool
+renames the block cell to `OS0310_SN` (the top cell of the final GDS must be `OS0310`). If a block is saved out of an
+earlier final GDS (KLayout "save cell as", or copied from another `step14_tapeout`), or a whole final GDS is chosen as
+the block, the file is no longer the block as issued.
+
+Since 2.12 the tool recovers it by itself (stage 0 BLOCK FILE): it takes the block cell out, restores the name
+`OS0310` in a working copy `step14_tapeout/logs/OS0310_block_recovered.gds` (geometry not touched; the final check
+"block geometry identical to the received file" still compares it layer by layer), continues with a WARN and leaves
+your file unchanged. Please still download the original `OS0310.gds` from echiphub and keep it with the submission.
+Check a block before use:
+
+```bash
+/usr/bin/python3 -c "import pya; L=pya.Layout(); L.read('OS0310.gds'); print([c.name for c in L.top_cells()])"   # ['OS0310']
+```
 
 ## Layer 999 and the SCL logo
 The SCL_C1D_PDK_17092026 frames already carry one layer-999 box inside `OS_SCL_logo`. The Silicon No. block brings a

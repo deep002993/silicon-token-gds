@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.9.1 (1 December 2026) |
+| Version | 2.12 (3 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
@@ -114,7 +114,9 @@ This command:
   in Ubuntu, and ends with `DEPENDENCY CHECK: PASS`.
 
 After this you have a menu entry **Silicon Token GDS** (on Windows it appears in the Start menu) and the
-commands `silicon-token-gds-gui` (window) and `silicon-token-gds` (command line).
+commands `silicon-token-gds-gui` (window), `silicon-token-gds` (command line), `silicon-token-gds-frame`
+(put a chip into the SCL frame cell, Step 3b) and `silicon-token-gds-padlog` (build the pad-frame log,
+Step 3a).
 
 ### 5.2 Update or remove the Debian package
 
@@ -259,6 +261,34 @@ Your own files must come from your own DRC, LVS and pad-frame runs.
 The blue lines under the fields show what the tool found: the requisition data and the flow status
 (core DRC and LVS must both say PASS).
 
+### Step 3a — If the pad-frame log is missing: press Build
+
+The pad-frame log tells the tool which signal is on which pad (tape-out form section 6). If your flow wrote
+none, or one the tool cannot read, press **Build** next to the **Pad-frame log** field (terminal:
+`silicon-token-gds-padlog --design-dir .`). The tool searches your design folder for the chip GDS and, if
+there is one, a routed DEF with the pads. It shows which files it found, then builds the log step by step in the
+log window: files, pads, signals, write. At the end it says `PADFRAME LOG: PASS` and puts
+`step14_tapeout/padframe_generated.log` into the field. It works with any folder layout; without a DEF it follows
+the metal of the chip GDS from each core pin label to its pad.
+
+![Build on the Pad-frame log row: the log is built from the chip GDS and filled in (PADFRAME LOG: PASS)](images/gui_padlog.png)
+
+### Step 3b — If the chip has no SCL frame cell: silicon-token-gds-frame
+
+Some flows place the SCL pads one by one on the frame positions instead of using the SCL frame GDS. The
+pads are right, but the SCL frame cell (with the SCL logo, rings and markers) is missing, and the check
+"standard pad frame cell present" fails. Put the chip into the SCL frame cell without changing the design:
+
+```bash
+silicon-token-gds-frame --chip chip.gds --out chip_sclframe.gds \
+    --snap-pad-pins
+```
+
+Every pad must sit exactly on an SCL pad position; pads replaced by other SCL pads (frame document, step 3)
+are kept and listed. `--snap-pad-pins` moves pin squares that are off the 0.005 µm grid onto it (at most
+2.5 nm). Run the SCL DRC (and LVS) on `chip_sclframe.gds` and choose it as **Chip GDS**; a file named
+`*_sclframe.gds` next to your chip is picked by the window by itself.
+
 ### Step 4 — Check dependencies (first time only)
 
 Press **Check dependencies**. The log must end with:
@@ -386,6 +416,10 @@ The answer must be `... .gds: OK`.
 | "PDK not found" | PDK in another folder | `export PDK_ROOT=<...>/open_pdks` |
 | "core DRC/LVS not PASS" | Flow not finished | Finish step 11/12 and `make padframe` |
 | Silicon No. mismatch | Wrong block or form | Use the files of your number |
+| WARN "Silicon No. block file as issued by SCL" | Block saved out of an earlier final GDS (top cell `OSxxxx_SN`), or a final GDS chosen as the block | The tool rebuilds the original block by itself (geometry unchanged) and goes on; download the original `OSxxxx.gds` from echiphub and keep it |
+| "standard pad frame cell present: FAIL" | Pads placed one by one, no SCL frame cell | `silicon-token-gds-frame` (Step 3b) |
+| Pad-frame log missing or unreadable | Flow wrote no log | **Build** (Step 3a) |
+| "klayout (pya) missing" only in one terminal | A Python virtual environment is active | Use `silicon-token-gds-gui` or `/usr/bin/python3` |
 | Forms signed "Example" | Example signature used | Choose your own signature image |
 | "full run refused (exit 3)" | Form already downloaded | **Remake documents**, or version `v1` |
 | No window opens | No display / no Tk | Use `--text` mode |
@@ -450,6 +484,15 @@ Useful options:
 | `--padframe-log <file>` | Pad-frame log (form section 6) |
 | `--sdc <file>` | SDC for the clock frequency |
 | `--status` | Show the stage list and the next step |
+| `--silicon-no OSxxxx` | Silicon No. (default: the block's top cell) |
+
+Two more commands come with the package:
+
+```bash
+silicon-token-gds-padlog --design-dir .          # build the pad-frame log
+silicon-token-gds-frame --chip chip.gds \
+    --out chip_sclframe.gds --snap-pad-pins      # chip into the SCL frame
+```
 
 Exit code 0 means every check passed, 1 means a FAIL (see `logs/tapeout.log`), 2 means a wrong option.
 

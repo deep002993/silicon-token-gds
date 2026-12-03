@@ -43,6 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("PYTHONUTF8", "1")      # child runs: UTF-8 file I/O whatever the system locale
 TOOL = os.path.join(HERE, "silicon_token_gds.py")
 CHECK = os.path.join(HERE, "check_deps.sh")
+PADLOG = os.path.join(HERE, "padframe_log.py")   # builds a pad-frame log from the design files
 
 
 def find_pdk_root():
@@ -122,13 +123,13 @@ def flow_status(v):
     if isinstance(v, str):
         v = {"design_dir": v}
     out = []
-    for what, key, rel, rx in (("core DRC (step 11)", "drc_summary", "step11_drc/reports/drc_summary.txt", r"DRC:\s*PASS"),
-                               ("core LVS (step 12)", "lvs_status", "step12_lvs/reports/lvs_status.txt", r"PASS")):
+    for what, key, rel, kind in (("core DRC (step 11)", "drc_summary", "step11_drc/reports/drc_summary.txt", "drc"),
+                                 ("core LVS (step 12)", "lvs_status", "step12_lvs/reports/lvs_status.txt", "lvs")):
         p = v.get(key) or os.path.join(v["design_dir"], rel)
         if not os.path.isfile(p):
             out.append((what, "missing"))
         else:
-            out.append((what, "PASS" if re.search(rx, open(p, errors="ignore").read(), re.M) else "FAIL"))
+            out.append((what, "PASS" if signoff_ok(kind, open(p, errors="ignore").read())[0] else "FAIL"))
     return out
 
 
@@ -162,7 +163,7 @@ def last_deliverable(out_dir):
 # Search: file-name patterns (best first), the usual place, and what the content says
 SEARCH = {
     "token_gds": (["os[0-9][0-9][0-9][0-9].gds"], None, None),
-    "chip_gds": (["chip_top_with_padframe.gds", "*with_padframe*.gds", "*padframe*.gds", "*pad_frame*.gds",
+    "chip_gds": (["*_sclframe.gds", "chip_top_with_padframe.gds", "*with_padframe*.gds", "*padframe*.gds", "*pad_frame*.gds",
                   "*chip*.gds", "*top*.gds", "*.gds"],
                  "step10_gdsii/results/chip_top_with_padframe.gds", None),
     "requisition": (["silicon_number_requisition*.docx", "*requisition*.docx"], None, None),
@@ -179,6 +180,31 @@ SEARCH = {
 SKIP_DIRS = {"history", "obj_dir", "__pycache__", "step14_tapeout", "node_modules"}   # plus hidden folders (.git ...)
 
 
+def signoff_ok(kind, text):
+    """Is a core DRC / LVS result file a PASS? Understands the formats of the 56 flow and of the SCL KLayout runsets:
+    LVS  - 'LVS: PASS', or the SCL LVS deck's 'Netlists match' / 'Congratulations' (not "Netlists don't match");
+    DRC  - 'DRC: PASS' / '0 rule violations', or a count summary whose only items are @GUIDELINE (advisory) rules.
+    Returns (ok, note)."""
+    if kind == "lvs":
+        if re.search(r"Netlists\s+do\s*n.?t\s+match|\bFAIL", text, re.I):
+            return False, "LVS does not match"
+        if re.search(r"\bPASS\b|Netlists\s+match|Congratulations", text, re.I):
+            return True, "LVS: netlists match"
+        return False, "no PASS / 'Netlists match' line"
+    if re.search(r"DRC:\s*FAIL", text):
+        return False, "DRC: FAIL"
+    if re.search(r"DRC:\s*PASS|\b0 rule violations", text):
+        return True, "DRC: PASS"
+    items = [(int(m.group(1)), m.group(2).strip()) for m in
+             re.finditer(r"^\s*(?:[A-Z]+\s+)?(\d+)\s+(@?\S.*)$", text, re.M)]
+    items = [(n, r) for n, r in items if n > 0 and not r.lower().startswith(("supp", "total"))]
+    if items and all("GUIDELINE" in r.upper() for _, r in items):
+        return True, f"only guideline (advisory) items: {sum(n for n, _ in items)}"
+    if re.search(r"^\s*total:\s*0\s*$", text, re.M | re.I):
+        return True, "total: 0"
+    return False, "no 'DRC: PASS' line"
+
+
 def file_verdict(path, how):
     """short description of what the file says (shown next to each search result); (ok, text)"""
     if not how:
@@ -187,12 +213,8 @@ def file_verdict(path, how):
         t = open(path, errors="ignore").read(400000)
     except OSError:
         return False, "unreadable"
-    if how == "drc":
-        if re.search(r"DRC:\s*PASS", t):
-            return True, "DRC: PASS"
-        return False, "DRC: FAIL" if re.search(r"DRC:\s*FAIL", t) else "no 'DRC: PASS' line"
-    if how == "lvs":
-        return (True, "PASS") if re.search(r"PASS", t) else (False, "no PASS")
+    if how in ("drc", "lvs"):
+        return signoff_ok(how, t)
     if how == "pads":
         n = len(re.findall(r"^\s+[SENW]\s+(?:PAD\d+|PV(?:DD|SS)01_[SENW])\s+\w+\s+terminal", t, re.M))
         return (n > 0), (f"pad table: {n} pads" if n else "no pad table")
@@ -239,6 +261,15 @@ def best_candidate(design_dir, key):
     return c[0][0] if c else ""
 
 
+def framed_version(path):
+    """<name>_sclframe.gds next to a chip GDS = the same chip put into the SCL frame (apply_scl_frame.py): use it"""
+    if path and not path.endswith("_sclframe.gds"):
+        f = os.path.splitext(path)[0] + "_sclframe.gds"
+        if os.path.isfile(f):
+            return f
+    return path
+
+
 def input_args(v):
     """command-line options for the design-flow input files (empty fields: the tool's default is used)"""
     out = []
@@ -283,8 +314,8 @@ def prefill(design_dir):
              design_name=keep("design_name", makefile_var(d, "DESIGN_NAME") or camel(d)),
              version=keep("version", makefile_var(d, "TAPEOUT_VERSION") or "v0"),
              date=last_run_date(out_dir) or datetime.date.today().strftime("%d%m%Y"),
-             chip_gds=keep("chip_gds", best_candidate(d, "chip_gds")
-                           or os.path.join(d, "step10_gdsii", "results", "chip_top_with_padframe.gds")),
+             chip_gds=framed_version(keep("chip_gds", best_candidate(d, "chip_gds")
+                                         or os.path.join(d, "step10_gdsii", "results", "chip_top_with_padframe.gds"))),
              requisition=req, pdk_root=keep("pdk_root", DEFAULT_PDK), out_dir=keep("out_dir", out_dir),
              drc_summary=keep("drc_summary", best_candidate(d, "drc_summary")),
              lvs_status=keep("lvs_status", best_candidate(d, "lvs_status")),
@@ -604,6 +635,21 @@ def gui(design_dir):
 
     sample_first = {}
 
+    def build_padlog():
+        """search the files a pad-frame log is built from, show them, build it (padframe_log.py) and use it"""
+        v = values()
+        if not os.path.isdir(v["design_dir"]):
+            messagebox.showinfo("Pad-frame log", "Pick the design folder first.")
+            return
+        out = os.path.join(v["out_dir"], "padframe_generated.log")
+        cmd = [sys.executable, PADLOG, "--design-dir", v["design_dir"], "--out", out]
+        if v.get("pdk_root"):
+            cmd += ["--pdk-root", v["pdk_root"]]
+        if v.get("chip_gds") and os.path.isfile(v["chip_gds"]):
+            cmd += ["--chip-gds", v["chip_gds"]]
+        state["pf_out"] = out
+        stream(cmd, HERE, "Pad-frame log")
+
     def sample_window():
         """what each input file is, where it usually is, what the tool reads from it, and a sample to look at or save"""
         top = tk.Toplevel(root)
@@ -803,6 +849,8 @@ def gui(design_dir):
             ttk.Button(cell, text="Browse...", command=browse).pack(side="left")
             if key in SEARCH:
                 ttk.Button(cell, text="Search", width=7, command=lambda k=key: search_dialog(k)).pack(side="left", padx=(4, 0))
+            if key == "padframe_log":
+                ttk.Button(cell, text="Build", width=6, command=lambda: build_padlog()).pack(side="left", padx=(4, 0))
         ttk.Label(frm, text=hlp, foreground="#666").grid(row=r, column=3, sticky="w")
     frm.columnconfigure(1, weight=1)
     opt = ttk.Frame(frm)
@@ -859,11 +907,13 @@ def gui(design_dir):
                     state["proc"] = None
                     txt = log.get("1.0", "end")
                     verdict = next((l.strip() for l in reversed(txt.splitlines())
-                                    if l.strip().startswith(("TAPEOUT PACKAGE", "DEPENDENCY CHECK", "NEXT:",
+                                    if l.strip().startswith(("TAPEOUT PACKAGE", "DEPENDENCY CHECK", "PADFRAME LOG", "NEXT:",
                                                              "ALL STAGES DONE"))), f"exit code {rc}")
                     if state["title"] == "Tapeout" and rc == 3:
                         verdict = "REFUSED - the echiphub form is already filled for this version (see the log)"
                     status_var.set(f"{state['title']} finished: {verdict}")
+                    if state["title"] == "Pad-frame log" and rc == 0 and os.path.isfile(state.get("pf_out") or ""):
+                        vars_["padframe_log"].set(state["pf_out"])
                     load(vars_["design_dir"].get()) if state["title"] in ("Tapeout", "Documents") else None
                     if not os.environ.get("STG_GUI_AUTORUN") and state["title"] != "Status":
                         (messagebox.showinfo if rc == 0 else messagebox.showwarning)(state["title"], verdict)
@@ -1093,6 +1143,8 @@ def gui(design_dir):
         root.after(800, autorun_full)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("sash:"):     # place the divider like a drag (testing)
         root.after(900, lambda: (sash.update(user=int(os.environ["STG_GUI_AUTORUN"].split(":", 1)[1])), place_sash()))
+    elif os.environ.get("STG_GUI_AUTORUN") == "padlog":                # press Build on the pad-frame log row (testing)
+        root.after(900, build_padlog)
     elif os.environ.get("STG_GUI_AUTORUN", "").startswith("samples"):  # open the Sample files window (testing)
         sample_first["key"] = (os.environ["STG_GUI_AUTORUN"].split(":") + ["lvs_status"])[1]
         root.after(900, sample_window)

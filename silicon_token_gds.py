@@ -57,7 +57,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.9.1 (2026-12-01, portable)"
+TOOL_VERSION = "2.12 (2026-12-03, portable)"
 
 
 def find_pdk_root():
@@ -80,6 +80,7 @@ INPUT_DEFAULTS = {"drc_summary": "step11_drc/reports/drc_summary.txt",
                   "sdc": None,                     # sdc: default = every config/*.sdc
                   "tapeout_docx": None}            # default: <design>/Tapeout_Submission_<SN>.docx
 INPUTS = {}
+FRAME_DIRS = []                     # PadFrame_C1D/pad_frame_gds folders (set in main from --pdk-root)
 
 
 def input_file(design_dir, key):
@@ -115,6 +116,31 @@ def set_inputs(a):
             INPUTS[key] = os.path.abspath(os.path.expanduser(given))
         elif saved.get(key) and os.path.isfile(saved[key]):
             INPUTS[key] = saved[key]
+
+
+def signoff_ok(kind, text):
+    """Is a core DRC / LVS result file a PASS? Understands the formats of the 56 flow and of the SCL KLayout runsets:
+    LVS  - 'LVS: PASS', or the SCL LVS deck's 'Netlists match' / 'Congratulations' (not "Netlists don't match");
+    DRC  - 'DRC: PASS' / '0 rule violations', or a count summary whose only items are @GUIDELINE (advisory) rules.
+    Returns (ok, note)."""
+    if kind == "lvs":
+        if re.search(r"Netlists\s+do\s*n.?t\s+match|\bFAIL", text, re.I):
+            return False, "LVS does not match"
+        if re.search(r"\bPASS\b|Netlists\s+match|Congratulations", text, re.I):
+            return True, "LVS: netlists match"
+        return False, "no PASS / 'Netlists match' line"
+    if re.search(r"DRC:\s*FAIL", text):
+        return False, "DRC: FAIL"
+    if re.search(r"DRC:\s*PASS|\b0 rule violations", text):
+        return True, "DRC: PASS"
+    items = [(int(m.group(1)), m.group(2).strip()) for m in
+             re.finditer(r"^\s*(?:[A-Z]+\s+)?(\d+)\s+(@?\S.*)$", text, re.M)]
+    items = [(n, r) for n, r in items if n > 0 and not r.lower().startswith(("supp", "total"))]
+    if items and all("GUIDELINE" in r.upper() for _, r in items):
+        return True, f"only guideline (advisory) items: {sum(n for n, _ in items)}"
+    if re.search(r"^\s*total:\s*0\s*$", text, re.M | re.I):
+        return True, "total: 0"
+    return False, "no 'DRC: PASS' line"
 
 
 NON_DRAWN = {28, 40, 999}            # prBoundary, dummy_pad marker, ignore_drc: not physical obstacles
@@ -213,6 +239,50 @@ def parse_requisition(path):
                 date=get(r"Date of Submission\s*:\s*([0-9./-]+)"))
 
 
+# ------------------------------------------------------------------------------------------------- stage 0
+def recover_block(a, run):
+    """The Silicon No. block must be used exactly as SCL issued it: one top cell named <SN> (e.g. OS0310).
+    Two wrong files are common, and both come from an earlier run of this tool:
+      (a) a block saved out of a final GDS: top cell '<SN>_SN' (the name this tool gives the block inside the final GDS)
+      (b) a whole final GDS (<SN>_<design>_<date>_<ver>.gds) given as the block: top '<SN>' holding '<SN>_SN' + the chip
+    In both cases the block geometry is still SCL's (the tool never changes it, only the cell name), so the original
+    block is rebuilt in a working copy: (a) top cell renamed back to <SN>, (b) the '<SN>_SN' cell tree taken out and
+    named <SN>. The given file is never changed. The run continues with a WARN, and the report asks for the original
+    file from echiphub to be kept with the submission. Returns the path of the block to use."""
+    tok = pya.Layout()
+    tok.read(a.token_gds)
+    tops = tok.top_cells()
+    if len(tops) != 1:
+        return a.token_gds                            # preflight reports it
+    top = tops[0]
+    m = re.fullmatch(r"(OS\d{4})_SN", top.name)
+    kind = None
+    if m and (not a.silicon_no or a.silicon_no == m.group(1)):
+        sn, kind = m.group(1), "renamed"
+    elif re.fullmatch(r"OS\d{4}", top.name) and tok.has_cell(top.name + "_SN") and (not a.silicon_no or a.silicon_no == top.name):
+        sn, kind = top.name, "final"
+    if not kind:
+        return a.token_gds
+    out = pya.Layout()
+    out.dbu = tok.dbu
+    src = top if kind == "renamed" else tok.cell(tok.cell_by_name(sn + "_SN"))
+    new = out.create_cell(sn)
+    new.copy_tree(src)                                # only the block's own cells (letter cells); never the chip
+    run.say("== 0 BLOCK FILE")
+    path = os.path.join(a.out_dir, "logs", f"{sn}_block_recovered.gds")
+    out.write(path)
+    what = (f"top cell is '{top.name}' - the name silicon_token_gds gives the block INSIDE a final GDS, so this file "
+            f"was saved out of an earlier tapeout GDS") if kind == "renamed" else \
+           (f"this is a whole final tapeout GDS (top '{sn}' with the chip and the block cell '{sn}_SN'), not the block")
+    run.check("tok_recovered", "Step 2", "Silicon No. block file as issued by SCL", False,
+              f"{os.path.basename(a.token_gds)}: {what}. The block was rebuilt unchanged (only the cell name restored to "
+              f"'{sn}', {len(list(out.each_cell()))} cells) in {path} and is used for this run; the given file is not "
+              f"changed. Download the original {sn}.gds from echiphub and keep it with the submission", status="WARN")
+    run.data["token_received"] = dict(file=os.path.abspath(a.token_gds), md5=md5_of(a.token_gds), top=top.name,
+                                      kind=kind, recovered=path)
+    return path
+
+
 # ------------------------------------------------------------------------------------------------- stage 1
 def preflight(a, run):
     run.say("== 1 PREFLIGHT")
@@ -228,7 +298,8 @@ def preflight(a, run):
     run.data["silicon_no"] = sn
     run.check("sn_format", "Step 2 / 3-III", "Silicon No. format (OS0001-OS9999)", bool(re.fullmatch(r"OS\d{4}", sn)), sn)
     run.check("tok_name", "Step 2", "block top cell name = Silicon No. (case-sensitive)", ttop.name == sn,
-              f"block top cell '{ttop.name}', Silicon No. '{sn}'")
+              f"block top cell '{ttop.name}', Silicon No. '{sn}'" + ("" if ttop.name == sn else
+              f" - use the block exactly as downloaded from echiphub ({sn}.gds, top cell '{sn}'), or check --silicon-no"))
     regs = layer_regions(ttop, tok)
     n999 = regs.get(IGNORE_DRC, pya.Region()).count()
     bb = ttop.dbbox()
@@ -284,8 +355,19 @@ def preflight(a, run):
     frame_name = f"frame{n}mmx{n}mm" if n else None
     run.data["die_mm"] = n
     run.data["frame_cell"] = frame_name
-    run.check("frame_present", "section 6", "standard pad frame cell present",
-              bool(frame_name and chip.cell(frame_name)), f"cell {frame_name}")
+    has_frame = bool(frame_name and chip.cell(frame_name))
+    if has_frame:
+        frame_ev = f"cell {frame_name}"
+    else:
+        # say what is missing and how to fix it (a pad ring rebuilt from single pad cells is not the SCL frame)
+        pads = sorted({c.name for c in chip.each_cell() if re.fullmatch(r"(A?IPAD\d+|OPAD\d+|PV(DD|SS)01|SPAD\d+)", c.name)})
+        frame_ev = (f"no cell '{frame_name}' in the chip" + (f" (pad cells placed one by one: {', '.join(pads)})" if pads else "")
+                    + ("; SCL logo cell 'OS_SCL_logo' missing too" if not chip.cell("OS_SCL_logo") else "")
+                    + f" - place the core in the SCL frame GDS {frame_name}.gds (PadFrame_C1D/pad_frame_gds; frame "
+                    "document: pads may be replaced, step 3)"
+                    + (" - pads on the frame slots: run  silicon-token-gds-frame --chip <chip.gds> --out <new.gds>  "
+                       "(apply_scl_frame.py) and use the new GDS" if pads else ""))
+    run.check("frame_present", "section 6", "standard pad frame cell present", has_frame, frame_ev)
     c999 = sum(pya.Region(ctop.begin_shapes_rec(li)).count() for li in chip.layer_indexes()
                if (chip.get_info(li).layer, chip.get_info(li).datatype) == IGNORE_DRC)
     run.data["chip"]["layer999_polygons"] = c999
@@ -300,17 +382,16 @@ def preflight(a, run):
               c999 + n999 <= 2, f"chip {c999} {dict(owners) or ''} + block {n999} = {c999 + n999}")
 
     # sign-off status of the design flow
-    status_files = [("signoff_drc", input_file(a.design_dir, "drc_summary"), r"DRC:\s*PASS", "core DRC (step 11)"),
-                    ("signoff_lvs", input_file(a.design_dir, "lvs_status"), r"PASS", "core LVS (step 12)")]
+    status_files = [("signoff_drc", input_file(a.design_dir, "drc_summary"), "drc", "core DRC (step 11)"),
+                    ("signoff_lvs", input_file(a.design_dir, "lvs_status"), "lvs", "core LVS (step 12)")]
     # step10_gdsii/logs/padframe.status is not checked (owner, 2026-12-01): the pad frame itself is verified on the
     # chip GDS (standard frame cell present and identical to the PDK frame)
-    for cid, p, rx, what in status_files:
+    for cid, p, kind, what in status_files:
         rel = short_path(p, a.design_dir)
         if os.path.isfile(p):
             txt = open(p, errors="ignore").read()
-            ok = re.search(rx, txt, re.M) is not None
-            last = [l for l in txt.strip().splitlines() if l.strip()][-1:] or [""]
-            run.check(cid, "flow", f"{what} passed", ok or a.force, f"{rel}: {last[0][:90]}",
+            ok, note = signoff_ok(kind, txt)
+            run.check(cid, "flow", f"{what} passed", ok or a.force, f"{rel}: {note}",
                       status=None if ok else ("WARN" if a.force else "FAIL"))
         else:
             # designs that do not keep the 56-flow folders may not have this file: the run goes on (WARN); a file
@@ -443,6 +524,23 @@ def integrate(a, run, tok, chip):
 
 
 # ------------------------------------------------------------------------------------------------- stage 3
+def frame_with_replaced_pads(c, ly, rc, rly, io_names):
+    """The SCL frame cell with pads replaced by other SCL I/O pads (frame document, step 3 "pad replacement"): the
+    frame's own shapes are identical, every instance sits at the same place, and an instance that differs uses
+    another cell of the SCL I/O library. Returns (ok, [(position, frame pad, used pad)])."""
+    mine, theirs = layer_regions(c, ly, recursive=False), layer_regions(rc, rly, recursive=False)
+    if set(mine) != set(theirs) or any(not (mine[k] ^ theirs[k]).is_empty() for k in mine):
+        return False, []
+    a = {str(i.cplx_trans): ly.cell(i.cell_index).name for i in c.each_inst()}
+    b = {str(i.cplx_trans): rly.cell(i.cell_index).name for i in rc.each_inst()}
+    if set(a) != set(b) or sum(1 for _ in c.each_inst()) != sum(1 for _ in rc.each_inst()):
+        return False, []
+    repl = [(t, b[t], a[t]) for t in sorted(a) if a[t] != b[t]]
+    if any(used not in io_names or orig not in io_names for _, orig, used in repl):
+        return False, []
+    return True, repl
+
+
 def lib_refs(a):
     refs = {}
     files = [os.path.join(a.pdk_root, "sclc1d", "digital_c1d", "gds", f) for f in ("core_c1d.gds", "io_c1d.gds")]
@@ -535,7 +633,8 @@ def verify(a, run, tok_file):
               f"{len(scl)} {dict(list(scl.items())[:8])}")
 
     # library cells identical to the PDK (not edited, not renamed)
-    same, diff, compared = [], [], 0
+    same, diff, compared, replaced = [], [], 0, []
+    io_names = {n for n, lst in refs.items() for f, rly, rc in lst if os.path.basename(f) == "io_c1d.gds"}
     for c in ly.each_cell():
         if c.name not in refs:
             continue
@@ -547,10 +646,19 @@ def verify(a, run, tok_file):
             if set(mine) == set(theirs) and all((mine[k] ^ theirs[k]).is_empty() for k in mine):
                 ok = True
                 break
+        if not ok and c.name == run.data.get("frame_cell"):
+            for f, rly, rc in refs[c.name]:
+                ok, replaced = frame_with_replaced_pads(c, ly, rc, rly, io_names)
+                if ok:
+                    break
         (same if ok else diff).append(c.name)
     run.data["library_check"] = dict(identical=sorted(same), different=sorted(diff))
+    run.data["frame_replaced_pads"] = [dict(position=t, frame_pad=o, used_pad=u) for t, o, u in replaced]
     run.check("lib_cells", "3b-II", "library / pad / frame cells identical to the PDK GDS (not edited)", not diff,
-              f"{compared} cells compared, {len(same)} identical, different: {diff or 0}")
+              f"{compared} cells compared, {len(same)} identical, different: {diff or 0}"
+              + (f"; frame {run.data.get('frame_cell')}: {len(replaced)} pad(s) replaced by other SCL I/O pads "
+                 f"(frame document step 3): " + ", ".join(sorted({f"{o}->{u}" for _, o, u in replaced}))
+                 if replaced else ""))
     lib_upper = {n.upper() for n in refs}
     custom = [c.name for c in ly.each_cell() if c.name not in refs]
     misuse = [n for n in custom if n.upper() in lib_upper]
@@ -909,7 +1017,7 @@ def pad_map(design_dir):
         if m:
             sig[m.group(3)] = (m.group(1), "input" if m.group(2) == "INP" else "output")
     if not any(sides.values()):
-        return None
+        return pad_map_slots(log)
     order = sides["S"] + sides["E"] + sides["N"][::-1] + sides["W"][::-1]
     rows = []
     for i, (pad, cell) in enumerate(order, 1):
@@ -923,6 +1031,85 @@ def pad_map(design_dir):
             use = "not connected"
         rows.append((i, pad.split("_")[-1] if cell.startswith("PV") else {"S": "S", "E": "E", "N": "N", "W": "W"}[
             next(k for k, v in sides.items() if (pad, cell) in v)], re.sub(r"_[SENW]$", "", pad), cell, use))
+    return rows
+
+
+def frame_pad_labels(n_mm):
+    """{(x, y) instance origin in um: (SCL pad name, cell)} of the SCL frameNmmxNmm GDS - the pad names (PAD1 ...)
+    are the frame's own text labels inside each pad; power pads are named <cell>_<side>."""
+    f = next((os.path.join(d, f"frame{n_mm}mmx{n_mm}mm.gds") for d in FRAME_DIRS
+              if os.path.isfile(os.path.join(d, f"frame{n_mm}mmx{n_mm}mm.gds"))), None)
+    if not f:
+        return {}
+    ly = pya.Layout()
+    ly.read(f)
+    top = ly.cell(f"frame{n_mm}mmx{n_mm}mm") or ly.top_cell()
+    dbu, size = ly.dbu, n_mm * 1000.0
+    labels = []
+    for li in ly.layer_indexes():
+        it = top.begin_shapes_rec(li)
+        while not it.at_end():
+            if it.shape().is_text() and re.fullmatch(r"PAD\d+", it.shape().text_string):
+                t = it.shape().text.transformed(it.trans())
+                labels.append((it.shape().text_string, t.x * dbu, t.y * dbu))
+            it.next()
+    out = {}
+    for i in top.each_inst():
+        cell = ly.cell(i.cell_index).name
+        if cell == "OS_SCL_logo":
+            continue
+        bb = i.bbox().to_dtype(dbu)
+        d = i.cplx_trans.disp
+        x, y = round(d.x * dbu, 2), round(d.y * dbu, 2)
+        name = next((n for n, tx, ty in labels if bb.contains(pya.DPoint(tx, ty))), None)
+        if name is None:                                     # power pad: cell + side
+            cx, cy = bb.center().x, bb.center().y
+            side = "S" if cy < size * 0.1 else "N" if cy > size * 0.9 else "W" if cx < size * 0.1 else "E"
+            name = f"{cell}_{side}"
+        out[(x, y)] = (name, cell)
+    return out
+
+
+def pad_map_slots(log):
+    """Pad use from a 'slot / origin' pad-frame report (e.g. OpenROAD pad placement on the SCL frame slots):
+    '  E Pad_busy_inst  OPAD04  slot 1400  origin (4695.1, 1400.95)  busy  ...'. The SCL pad name comes from the
+    frame GDS (label inside the pad at the same origin). Same row format as pad_map; None if nothing matches."""
+    txt = open(log, errors="ignore").read()
+    m = re.search(r"frame(\d)mmx\1mm|(\d)\s*mm\s*x\s*\2\s*mm", txt)
+    n_mm = int(m.group(1) or m.group(2)) if m else None
+    rows_raw = []
+    for mm in re.finditer(r"^\s+([SENW])\s+(\S+)\s+(\w+)\s+slot\s+\d+\s+origin\s+\(\s*([\d.]+),\s*([\d.]+)\)\s+(\S+)",
+                          txt, re.M):
+        rows_raw.append((mm.group(1), mm.group(3), float(mm.group(4)), float(mm.group(5)), mm.group(6)))
+    if not rows_raw or not n_mm:
+        return None
+    names = frame_pad_labels(n_mm)
+    if not names:
+        return None
+    sides = collections.OrderedDict((k, []) for k in "SENW")
+    for side, cell, x, y, use in rows_raw:
+        hit = next((v for (fx, fy), v in names.items() if abs(fx - x) < 0.02 and abs(fy - y) < 0.02), None)
+        if hit is None:
+            return None                                       # not on a frame pad position: do not guess
+        sides[side].append((x, y, hit[0], cell, use))
+    sides["S"].sort(key=lambda r: r[0])
+    sides["E"].sort(key=lambda r: r[1])
+    sides["N"].sort(key=lambda r: -r[0])
+    sides["W"].sort(key=lambda r: -r[1])
+    rows = []
+    for side in "SENW":
+        for x, y, name, cell, use in sides[side]:
+            if cell == "PVDD01":
+                u = "VDD (5 V supply)"
+            elif cell == "PVSS01":
+                u = "VSS (ground)"
+            elif use in ("unused", "-", "NC", "nc") or use.startswith("NC"):
+                u = "not connected"
+            elif cell.startswith("OPAD"):
+                u = f"{use} (output)"
+            else:
+                u = f"{use} (input)"
+            rows.append((len(rows) + 1, side, re.sub(r"_[SENW]$", "", name), cell, u))
     return rows
 
 
@@ -1025,16 +1212,20 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
         ins = [r for r in pads if r[4].endswith("(input)")]
         outs = [r for r in pads if r[4].endswith("(output)")]
         nc = [r for r in pads if r[4] == "not connected"]
+        cells_of = lambda rs: "/".join(sorted({r[3] for r in rs})) or "-"
         pkg_text += (f" Pad use: {cnt.get('PVDD01', 0)} x VDD 5 V (PVDD01), {cnt.get('PVSS01', 0)} x VSS (PVSS01), "
-                     f"{len(ins)} inputs (IPAD00): " + ", ".join(f"{r[4].split(' ')[0]} {r[2]}" for r in ins) +
-                     f"; {len(outs)} outputs (AIPAD00): " + ", ".join(f"{r[4].split(' ')[0]} {r[2]}" for r in outs) +
+                     f"{len(ins)} inputs ({cells_of(ins)}): " + ", ".join(f"{r[4].split(' ')[0]} {r[2]}" for r in ins) +
+                     f"; {len(outs)} outputs ({cells_of(outs)}): " + ", ".join(f"{r[4].split(' ')[0]} {r[2]}" for r in outs) +
                      f"; {len(nc)} signal pads not connected ({', '.join(r[2] for r in nc)}).")
         pin_table = ["  Pad positions (counter-clockwise from the lower-left corner, as in the SCL frame drawing; the DIP pin",
                      "  numbers follow SCL's bonding diagram for this die size, provided on the echiphub portal):",
                      f"  {'pos':<5}{'side':<6}{'pad':<8}{'cell':<9}use"]
         pin_table += [f"  {i:<5}{sd:<6}{pad:<8}{cell:<9}{u}" for i, sd, pad, cell, u in pads]
     else:
-        pin_table = ["  (pin use not found: step10_gdsii/logs/padframe.log is missing - fill in the pin details by hand)"]
+        plog = input_file(design_dir or d.get("design_dir"), "padframe_log")
+        why = (f"{plog} is missing" if not plog or not os.path.isfile(plog)
+               else f"{os.path.basename(plog)}: no pad table in a known format (see Sample files)")
+        pin_table = [f"  (pin use not found: {why} - fill in the pin details by hand)"]
     pf = [f"Design Tapeout Submission Form - values for {sn} (generated by silicon_token_gds.py {TOOL_VERSION} on "
           f"{datetime.datetime.now():%d-%m-%Y %H:%M}; check each value before entering it)",
           "=" * 100,
@@ -1621,9 +1812,9 @@ def tapeout_status(design_dir, out_dir, pdk_root=None):
     last = (chk.stdout.strip().splitlines() or [""])[-1] if chk.stdout else "check_deps.sh not run"
     rows.append(("DONE" if chk.returncode == 0 else "TODO", last.strip(), "bash check_deps.sh --install"))
     flow = []
-    for what, key, rx in (("DRC", "drc_summary", r"DRC:\s*PASS"), ("LVS", "lvs_status", r"PASS")):
+    for what, key, kind in (("DRC", "drc_summary", "drc"), ("LVS", "lvs_status", "lvs")):
         p = input_file(design_dir, key)
-        flow.append((what, os.path.isfile(p) and re.search(rx, open(p, errors="ignore").read(), re.M) is not None))
+        flow.append((what, bool(p) and os.path.isfile(p) and signoff_ok(kind, open(p, errors="ignore").read())[0]))
     rows.append(("DONE" if all(ok for _, ok in flow) else "TODO", ", ".join(f"{w} {'PASS' if ok else 'missing/FAIL'}"
                                                                            for w, ok in flow),
                  "finish the design flow (make all; make padframe)"))
@@ -1966,6 +2157,8 @@ def main():
     ap.add_argument("--form-only", action="store_true",
                     help="only rebuild reports/tapeout_form_prefill.txt from the last run (GDS is not rebuilt)")
     a = ap.parse_args()
+    FRAME_DIRS[:] = [os.path.join(d, "PadFrame_C1D", "pad_frame_gds")
+                     for d in (a.pdk_root, os.path.dirname(os.path.abspath(a.pdk_root)))]
 
     a.design_dir = os.path.abspath(a.design_dir)
     a.out_dir = os.path.abspath(a.out_dir or os.path.join(a.design_dir, "step14_tapeout"))
@@ -2006,6 +2199,7 @@ def main():
             run.say("ERROR: " + b)
         return 2
 
+    a.token_gds = recover_block(a, run)                # a block saved out of an earlier final GDS: use the original cell
     pre = preflight(a, run)
     if pre is None or run.failed:
         run.say("TAPEOUT PACKAGE: FAIL (preflight)")

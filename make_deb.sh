@@ -12,7 +12,7 @@
 #   apt downloads python3-tk, pip, curl and LaTeX (signed form PDF) automatically.
 #   Once per user:  silicon-token-gds-setup     (KLayout 0.30.7 .deb + python module klayout; not in the Ubuntu archive)
 #   Start:          silicon-token-gds-gui [design folder]     or the menu entry "Silicon Token GDS"
-# Layout:  /opt/silicon_token_gds/ (tool, read-only), /usr/bin/silicon-token-gds{,-gui,-setup},
+# Layout:  /opt/silicon_token_gds/ (tool, read-only), /usr/bin/silicon-token-gds{,-gui,-setup,-frame,-padlog},
 #          /usr/share/applications/silicon-token-gds.desktop, icon, /usr/share/doc/silicon-token-gds-tool/.
 # signature.jpeg in the package is the EXAMPLE signature; the owner's signature never goes in. Each user picks their
 # own signature in the GUI (or puts signature.jpeg in the design folder, which is searched first).
@@ -26,7 +26,7 @@ DEB="$OUT/silicon_token_gds_tool.deb"
 B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
 R="$B/root"; APP="$R/opt/silicon_token_gds"
 
-FILES=(silicon_token_gds.py silicon_token_gds_gui.py check_deps.sh drc_supplement.drc echiphub_portal.py
+FILES=(silicon_token_gds.py silicon_token_gds_gui.py apply_scl_frame.py padframe_log.py check_deps.sh drc_supplement.drc echiphub_portal.py
        echiphub_chrome.sh README.md example_signature.jpeg)
 mkdir -p "$APP" "$R/usr/bin" "$R/usr/share/applications" "$R/usr/share/icons/hicolor/256x256/apps" \
          "$R/usr/share/doc/$PKG" "$R/DEBIAN"
@@ -50,14 +50,32 @@ if [ ! -t 0 ]; then
     export STG_NO_AUTO_INSTALL=1
     [ -n "${STG_GUI_AUTORUN:-}" ] || export STG_GUI_AUTORUN=deps
 fi
-exec python3 "$APP/silicon_token_gds_gui.py" "$@"
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=python3      # system python (a venv would not see the klayout module)
+exec "$PY" "$APP/silicon_token_gds_gui.py" "$@"
 EOF
 cat > "$R/usr/bin/silicon-token-gds" <<'EOF'
 #!/bin/sh
 # Silicon Token GDS - command line (python3 silicon_token_gds.py --help)
 APP="$(dirname "$(readlink -f "$0")")/../../opt/silicon_token_gds"
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
-exec python3 "$APP/silicon_token_gds.py" "$@"
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=python3      # system python (a venv would not see the klayout module)
+exec "$PY" "$APP/silicon_token_gds.py" "$@"
+EOF
+cat > "$R/usr/bin/silicon-token-gds-frame" <<'EOF'
+#!/bin/sh
+# Put a chip whose SCL pads were placed one by one into the SCL standard pad frame (frameNmmxNmm + SCL logo)
+APP="$(dirname "$(readlink -f "$0")")/../../opt/silicon_token_gds"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=python3      # system python (a venv would not see the klayout module)
+exec "$PY" "$APP/apply_scl_frame.py" "$@"
+EOF
+cat > "$R/usr/bin/silicon-token-gds-padlog" <<'EOF'
+#!/bin/sh
+# Build the pad-frame log (which signal is on which SCL pad) from the design files
+APP="$(dirname "$(readlink -f "$0")")/../../opt/silicon_token_gds"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=python3      # system python (a venv would not see the klayout module)
+exec "$PY" "$APP/padframe_log.py" "$@"
 EOF
 cat > "$R/usr/bin/silicon-token-gds-setup" <<'EOF'
 #!/bin/sh
