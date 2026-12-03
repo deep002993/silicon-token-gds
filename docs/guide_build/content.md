@@ -1,14 +1,14 @@
-# Silicon Token GDS — User Guide: Building the SCL C1D Tapeout Package
+# Silicon Token GDS — User Guide: Building the SCL Tapeout Package (C1D 1.2 µm and CP8D 0.8 µm)
 
-**Course:** SCL 1.2 µm C1D Open PDK — Chip Tapeout on echiphub
+**Course:** SCL Open PDK (1.2 µm C1D and 0.8 µm CP8D) — Chip Tapeout on echiphub
 
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.12 (3 December 2026) |
+| Version | 2.13 (3 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
-| Needs | the SCL C1D PDK, a finished chip in the SCL pad frame |
+| Needs | the SCL C1D (1.2 µm) or CP8D (0.8 µm) PDK, a finished chip in the SCL pad frame |
 
 ## 1. Title
 
@@ -32,8 +32,9 @@ After reading this guide you will be able to:
 4. Fill the echiphub tape-out form with the values the tool gives you.
 5. Get the signed form and upload the four final files on echiphub.
 
-**Scope:** any design made with the SCL C1D (1.2 µm) PDK and the standard SCL pad frame — for example the
-designs made with the design-56 flow (`step10_gdsii/results/chip_top_with_padframe.gds`).
+**Scope:** any design made with the SCL C1D (1.2 µm) or CP8D (0.8 µm) PDK and the standard SCL pad frame of that
+PDK — for example the designs made with the design-56 flow (`step10_gdsii/results/chip_top_with_padframe.gds`).
+The tool finds out by itself which PDK a chip uses (section 5.6).
 
 ## 3. Theory (Multi-Level)
 
@@ -187,6 +188,39 @@ The tool signs the forms with an image. The package only contains an **example s
 put a scan named `signature.jpeg` (or `.jpg` / `.png`) in your design folder, or choose it in the
 **Signature image** field of the window.
 
+
+### 5.6 SCL 0.8 µm CP8D PDK
+
+The same tool, window and commands also build the tape-out package of a chip made with the SCL CP8D (0.8 µm)
+PDK. Set `PDK_ROOT` to the CP8D `open_pdks` folder (the one that holds `scl_cp8d/`), or choose it in the
+**PDK_ROOT** field of the window:
+
+```bash
+export PDK_ROOT=<...>/open_source_scl_cp8d/open_pdks
+silicon-token-gds-gui ~/designs/my_cp8d_chip
+```
+
+**Which PDK is used:** `--pdk-kind c1d` / `--pdk-kind cp8d` if you give it. Otherwise the folder in
+`PDK_ROOT` decides (`sclc1d/` = C1D, `scl_cp8d/` = CP8D). When both PDKs are installed, the tool uses the one
+whose library cells your chip GDS contains, so a C1D chip still runs with C1D while `PDK_ROOT` points to CP8D,
+and the other way round.
+
+| | C1D (1.2 µm) | CP8D (0.8 µm) |
+|---|---|---|
+| Library cells checked | `core_c1d.gds`, `io_c1d.gds` | `std_cells_cp8d.gds`, `pads_cp8d.gds`, `CORNER.gds` |
+| Pad frames | `PadFrame_C1D/pad_frame_gds` | `Padframe_database/pad_frame_gds` (found above `PDK_ROOT`) |
+| Logo cell of the frame | `OS_SCL_logo` | `OS_SCL_logo$1` |
+| SCL DRC deck | `c1d_drc.drc` | `drc.lydrc` |
+| Form texts | SCL 1.2 µm, `SCL_C1D_PDK_<date>` | SCL 0.8 µm, `SCL_CP8D_PDK_v1` |
+| Via-over-poly extra check | run (internal) | not run |
+
+Everything else is the same: Silicon No. block rules, 0.005 µm grid, 1–5 mm dies, layer 999 (at most 2),
+file names, MD5 and the form sections. The CP8D frame logo gives 214 DRC items that SCL's own frame also
+gives; the tool lists them apart from your design's result.
+
+**Note:** the two helpers `silicon-token-gds-frame` (Step 3b) and **Build** / `silicon-token-gds-padlog`
+(Step 3a) know the C1D frames only. For a CP8D chip, place it in the CP8D frame in your own flow and give the
+pad-frame log yourself; without one, form section 6 asks you to fill in the pin details by hand.
 
 ## 6. Lab / Hands-on Section
 
@@ -416,6 +450,7 @@ The answer must be `... .gds: OK`.
 | "PDK not found" | PDK in another folder | `export PDK_ROOT=<...>/open_pdks` |
 | "core DRC/LVS not PASS" | Flow not finished | Finish step 11/12 and `make padframe` |
 | Silicon No. mismatch | Wrong block or form | Use the files of your number |
+| C1D chip checked with CP8D (or the reverse) | Wrong PDK picked | Set `PDK_ROOT`, or `--pdk-kind c1d` / `cp8d` (section 5.6) |
 | WARN "Silicon No. block file as issued by SCL" | Block saved out of an earlier final GDS (top cell `OSxxxx_SN`), or a final GDS chosen as the block | The tool rebuilds the original block by itself (geometry unchanged) and goes on; download the original `OSxxxx.gds` from echiphub and keep it |
 | "standard pad frame cell present: FAIL" | Pads placed one by one, no SCL frame cell | `silicon-token-gds-frame` (Step 3b) |
 | Pad-frame log missing or unreadable | Flow wrote no log | **Build** (Step 3a) |
@@ -454,7 +489,7 @@ In short: put `OSxxxx.gds` in your design folder, open the window, press **Run t
 ### 10.1 References
 
 - SCL — *Comprehensive Procedure Document — SCL 1.2 micron Open PDK* (steps 1–8).
-- SCL C1D PDK DRC deck `c1d_drc.drc` (version shown in your DRC report).
+- SCL DRC deck: C1D `c1d_drc.drc`, CP8D `drc.lydrc` (version shown in your DRC report).
 - `/opt/silicon_token_gds/README.md` (or `README.md` in the zip) — full technical description.
 
 ### 10.2 Command-line version
@@ -485,6 +520,7 @@ Useful options:
 | `--sdc <file>` | SDC for the clock frequency |
 | `--status` | Show the stage list and the next step |
 | `--silicon-no OSxxxx` | Silicon No. (default: the block's top cell) |
+| `--pdk-kind cp8d` | Use the SCL 0.8 µm CP8D PDK (default: automatic) |
 
 Two more commands come with the package:
 

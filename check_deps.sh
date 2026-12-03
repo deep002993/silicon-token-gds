@@ -43,6 +43,8 @@ done
 find_pdk() {
     local c
     if [ -n "${PDK_ROOT:-}" ] && [ -d "$PDK_ROOT/sclc1d" ]; then echo "$PDK_ROOT"; return; fi
+    # SCL 0.8 um CP8D PDK (open_pdks holding scl_cp8d/) given in PDK_ROOT
+    if [ -n "${PDK_ROOT:-}" ] && [ -d "$PDK_ROOT/scl_cp8d" ]; then echo "$PDK_ROOT"; return; fi
     for c in "$HOME"/pdk/*/open_pdks /opt/pdk/*/open_pdks "$HERE"/../pdk/*/open_pdks "$HERE"/pdk/*/open_pdks \
              "$HOME"/*/open_pdks "$HOME"/pdk/open_pdks; do
         [ -d "$c/sclc1d" ] && { readlink -f "$c"; return; }
@@ -146,17 +148,30 @@ declare -A PDKF=(
     ["I/O pad GDS"]="$PDK_ROOT/sclc1d/digital_c1d/gds/io_c1d.gds"
     ["layer properties (viewer)"]="$PDK_ROOT/sclc1d/libs.tech/klayout/tech/scl_c1d.lyp"
 )
+FR=$(dirname "$PDK_ROOT")/PadFrame_C1D/pad_frame_gds
+if [ ! -d "$PDK_ROOT/sclc1d" ] && [ -d "$PDK_ROOT/scl_cp8d" ]; then      # SCL 0.8 um CP8D
+    PDKF=(
+        ["SCL DRC deck"]="$PDK_ROOT/scl_cp8d/libs.tech/klayout/tech/drc/drc.lydrc"
+        ["core cell GDS"]="$PDK_ROOT/scl_cp8d/libs.ref/digital_cp8d/gds/std_cells_cp8d.gds"
+        ["I/O pad GDS"]="$PDK_ROOT/scl_cp8d/libs.ref/digital_cp8d/gds/pads_cp8d.gds"
+        ["layer properties (viewer)"]="$PDK_ROOT/scl_cp8d/libs.tech/klayout/tech/scl_cp8d.lyp"
+    )
+    d=$(dirname "$PDK_ROOT"); FR=$d/Padframe_database/pad_frame_gds
+    for _ in 1 2 3 4 5; do       # Padframe_database lies a few folders above open_pdks
+        [ -d "$d/Padframe_database/pad_frame_gds" ] && { FR=$d/Padframe_database/pad_frame_gds; break; }
+        d=$(dirname "$d")
+    done
+fi
 for k in "SCL DRC deck" "core cell GDS" "I/O pad GDS" "layer properties (viewer)"; do
     f=${PDKF[$k]}
     if [ -f "$f" ]; then
         extra=""
-        [ "$k" = "SCL DRC deck" ] && extra=" (version $(grep -oE '///\s*[0-9.]+\s+[0-9]{1,2}-[A-Za-z]{3}-[0-9]{4}' "$f" | head -1 | tr -s ' /' ' '))"
+        [ "$k" = "SCL DRC deck" ] && extra=" (version $(grep -oE '///\s*[0-9.]+\s+[0-9]{1,2}(-[A-Za-z]{3}-|/[0-9]{1,2}/)[0-9]{4}' "$f" | head -1 | sed 's#^/*##' | tr -s ' ' ' '))"
         ok "$k" "$(basename "$f")$extra"
     else
         badpdk "$k" "missing: $f (SCL PDK not found - set PDK_ROOT)"
     fi
 done
-FR=$(dirname "$PDK_ROOT")/PadFrame_C1D/pad_frame_gds
 n=$(ls "$FR"/frame*mmx*mm.gds 2>/dev/null | wc -l)
 [ "$n" -gt 0 ] && ok "SCL pad frames" "$n frame GDS in $FR" || badpdk "SCL pad frames" "none in $FR"
 

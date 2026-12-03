@@ -129,10 +129,10 @@ Source: NIELIT CoE VLSI lab (internal tool)
 Files: *
 Copyright: $(date +%Y) Deepak, Sr. VLSI Engineer, NIELIT CoE
 License: proprietary
- Internal tool of NIELIT CoE for the SCL C1D tapeout procedure. The SCL PDK and the SCL Silicon No. block
+ Internal tool of NIELIT CoE for the SCL C1D (1.2 um) and CP8D (0.8 um) tapeout procedure. The SCL PDK and the SCL Silicon No. block
  are not part of this package.
 EOF
-printf '%s (%s) stable; urgency=low\n\n  * GUI tool for the SCL C1D tapeout package (portable build).\n\n -- NIELIT CoE VLSI Lab <vlsi-lab@localhost>  %s\n' \
+printf '%s (%s) stable; urgency=low\n\n  * GUI tool for the SCL C1D / CP8D tapeout package (portable build).\n\n -- NIELIT CoE VLSI Lab <vlsi-lab@localhost>  %s\n' \
     "$PKG" "$VER" "$(date -R)" | gzip -9n > "$R/usr/share/doc/$PKG/changelog.gz"
 
 # ---- control files
@@ -148,15 +148,16 @@ Installed-Size: $SIZE
 Depends: python3 (>= 3.10), python3-tk, python3-pil, python3-pip, curl, ca-certificates, coreutils
 Recommends: texlive-latex-base, texlive-latex-recommended, texlive-latex-extra, texlive-fonts-recommended
 Suggests: klayout (>= 0.30.7)
-Description: SCL C1D tapeout package builder (Silicon No. block, DRC, MD5, signed forms) - GUI
+Description: SCL C1D/CP8D tapeout package builder (Silicon No. block, DRC, MD5, signed forms) - GUI
  Integrates the SCL "Silicon No. GDS Block" (OSxxxx.gds) unchanged into the finished chip GDS, checks
  grid, window, library cells, layer 999, die and pad frame, runs the SCL DRC deck, writes the MD5 and the
  values for the echiphub Tape-Out Submission Form, signs the downloaded forms and assembles the
- "Submit Final Design" uploads, as the SCL Comprehensive Procedure Document (1.2 um Open PDK) asks.
+ "Submit Final Design" uploads, as the SCL Comprehensive Procedure Document asks - for the SCL 1.2 um C1D
+ and the SCL 0.8 um CP8D open-source PDKs (chosen from PDK_ROOT or from the chip GDS).
  .
  Install with "sudo apt update" first. After install run "silicon-token-gds-setup" once (KLayout 0.30.7 and the python module klayout), then
- "silicon-token-gds-gui [design folder]". The SCL C1D PDK must be installed separately ($PDK_ROOT or
- ~/pdk/*/open_pdks).
+ "silicon-token-gds-gui [design folder]". The SCL C1D and/or CP8D PDK must be installed separately
+ ($PDK_ROOT or ~/pdk/*/open_pdks).
 EOF
 cat > "$R/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

@@ -1,10 +1,10 @@
 # Silicon Token GDS — Quick Start: Run the Tapeout in the Window
 
-**Course:** SCL 1.2 µm C1D Open PDK — Chip Tapeout on echiphub
+**Course:** SCL Open PDK (1.2 µm C1D or 0.8 µm CP8D) — Chip Tapeout on echiphub
 
 | Item | Value |
 |---|---|
-| Tool | Silicon Token GDS 2.12 (window mode) |
+| Tool | Silicon Token GDS 2.13 (window mode) |
 | Time | about 15 minutes (the DRC check alone takes 2–5 minutes) |
 | You get | the 4 files to upload on echiphub |
 
@@ -14,7 +14,7 @@ You need these four things:
 
 - [ ] Your finished chip in the SCL pad frame (DRC and LVS already done).
 - [ ] The Silicon No. block from echiphub, for example `OS0162.gds`, copied into your design folder.
-- [ ] The SCL C1D PDK installed on the computer.
+- [ ] The SCL PDK of your chip installed on the computer: C1D (1.2 µm) or CP8D (0.8 µm).
 - [ ] A scan of your signature (`signature.jpeg`) in your design folder.
 
 Install the tool once (Ubuntu or WSL terminal):
@@ -102,7 +102,8 @@ That's it. Your design is submitted.
 |---|---|
 | A red **FAIL** line | Read the line; it says what is wrong |
 | A field is empty | Press **Search** or **Browse...** |
-| Pad-frame log empty | Press **Build** on that row |
+| Pad-frame log empty | Press **Build** on that row (C1D chips) |
+| Chip made with the 0.8 µm CP8D PDK | Choose the CP8D `open_pdks` folder in **PDK_ROOT** |
 | Yellow **WARN** about the block file | The tool fixed it by itself; keep the original `OSxxxx.gds` from echiphub |
 | Text too small | Press **A+** |
 | Log too small | Drag the bar under the inputs up |

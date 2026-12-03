@@ -32,6 +32,9 @@ Usage (from anywhere):
       [--version v0] [--date ddmmyyyy] [--place auto|X,Y] [--logo-999 on|off] [--requisition <docx>]
       [--pdk-root <open_pdks>] [--deck <c1d_drc.drc>] [--out-dir <design>/step14_tapeout] [--force] [--skip-drc]
   python3 silicon_token_gds.py --design-dir <design> --form-only      (only rebuild the tapeout-form values)
+SCL 0.8 um CP8D PDK: the same run with PDK_ROOT (or --pdk-root) pointing to the CP8D open_pdks folder (holds
+  scl_cp8d/) - detected automatically, or --pdk-kind cp8d. Libraries std_cells_cp8d/pads_cp8d/CORNER.gds, frames
+  from Padframe_database/pad_frame_gds (logo cell OS_SCL_logo$1), deck scl_cp8d/.../drc/drc.lydrc.
 Needs: python3 with the KLayout module (import pya) and the klayout binary (DRC deck runs in klayout -b).
 """
 import argparse
@@ -57,22 +60,185 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.12 (2026-12-03, portable)"
+TOOL_VERSION = "2.13 (2026-12-03, portable, C1D 1.2 um + CP8D 0.8 um)"
 
 
-def find_pdk_root():
-    """The SCL C1D PDK (open_pdks folder with sclc1d/): $PDK_ROOT, then the usual places (same search as check_deps.sh)."""
+# Every PDK-specific name, path and text of the tool. "c1d" (SCL 1.2 um C1D) is the original behaviour and the
+# default; "cp8d" (SCL 0.8 um CP8D) is selected automatically when PDK_ROOT holds scl_cp8d/ (or with --pdk-kind cp8d).
+# Paths are relative to PDK_ROOT (the open_pdks folder); frame folders are looked for next to PDK_ROOT and, for
+# CP8D, in up to `search_up` parent folders (the CP8D release unpacks open_pdks several levels below Padframe_database).
+PDK_KINDS = {
+    "c1d": dict(
+        kind="c1d", folder="sclc1d", name="SCL C1D", label="SCL C1D (1.2 um CMOS)", node="SCL 1.2 µm",
+        node_tex=r"1.2\,\textmu m", short_tex=r"SCL 1.2\,\textmu m C1D",
+        procedure="Comprehensive Procedure Document - SCL 1.2 micron Open PDK",
+        lib_dir=("sclc1d", "digital_c1d", "gds"), core="core_c1d", io=("io_c1d",),
+        deck=(("sclc1d", "libs.tech", "klayout", "tech", "drc", "c1d_drc.drc"),),
+        deck_desc="SCL C1D DRC rules", deck999_ref="deck lines 93-122",
+        lyp=("sclc1d", "libs.tech", "klayout", "tech", "scl_c1d.lyp"),
+        frame_subs=(("PadFrame_C1D", "pad_frame_gds"),), frame_label="PadFrame_C1D/pad_frame_gds", frame_from="PadFrame_C1D",
+        search_up=1, release_glob="SCL_C1D_PDK_*", release_desc="SCL 1.2 um CMOS C1D open-source PDK",
+        logo="OS_SCL_logo", pad_rx=r"(A?IPAD\d+|OPAD\d+|PV(DD|SS)01|SPAD\d+)", supplement=True,
+        default_root=("pdk", "scl_c1d_17092026", "open_pdks")),
+    "cp8d": dict(
+        kind="cp8d", folder="scl_cp8d", name="SCL CP8D", label="SCL CP8D (0.8 um CMOS)", node="SCL 0.8 µm",
+        node_tex=r"0.8\,\textmu m", short_tex=r"SCL 0.8\,\textmu m CP8D",
+        procedure="SCL Open PDK tapeout procedure (Comprehensive Procedure Document, applied to the SCL 0.8 um CP8D PDK)",
+        lib_dir=("scl_cp8d", "libs.ref", "digital_cp8d", "gds"), core="std_cells_cp8d", io=("pads_cp8d", "CORNER"),
+        deck=(("scl_cp8d", "libs.tech", "klayout", "tech", "drc", "drc.lydrc"),
+              ("scl_cp8d", "libs.tech", "klayout", "tech", "drc", "cp8d_drc.drc")),
+        deck_desc="SCL CP8D DRC rules", deck999_ref="deck lines 111-142",
+        lyp=("scl_cp8d", "libs.tech", "klayout", "tech", "scl_cp8d.lyp"),
+        frame_subs=(("Padframe_database", "pad_frame_gds"), ("PadFrame_CP8D", "pad_frame_gds"),
+                    ("PadFrame_cp8d", "pad_frame_gds")),
+        frame_label="Padframe_database/pad_frame_gds", frame_from="Padframe_database (CP8D)",
+        search_up=5, release_glob="SCL_CP8D_PDK_*", release_desc="SCL 0.8 um CMOS CP8D open-source PDK",
+        logo="OS_SCL_logo$1", pad_rx=r"(A?SPAD\d+|IP(AD|PD|PU|SH)\d+|OT(PD|TR)\d+|BPT\d+|PV(DD|SS)01|CORNER)",
+        supplement=False, default_root=("pdk", "scl_cp8d", "open_pdks")),
+}
+PDK = dict(PDK_KINDS["c1d"])         # the active profile (set in main / form_only)
+
+
+def detect_pdk_kind(pdk_root):
+    """'cp8d' when the open_pdks folder holds scl_cp8d/ and no sclc1d/, else 'c1d' (the original default)"""
+    if pdk_root and os.path.isdir(os.path.join(pdk_root, "scl_cp8d")) and not os.path.isdir(os.path.join(pdk_root, "sclc1d")):
+        return "cp8d"
+    return "c1d"
+
+
+def set_pdk(kind):
+    PDK.clear()
+    PDK.update(PDK_KINDS.get(kind or "c1d", PDK_KINDS["c1d"]))
+    return PDK
+
+
+def pdk_ancestors(pdk_root, prof=None):
+    """PDK_ROOT's parent folders where the pad frames / release folder may be (C1D: only the parent)"""
+    prof = prof or PDK
+    out, d = [], os.path.dirname(os.path.abspath(pdk_root))
+    for _ in range(prof["search_up"]):
+        out.append(d)
+        nd = os.path.dirname(d)
+        if nd == d:
+            break
+        d = nd
+    return out
+
+
+def frame_dirs(pdk_root, prof=None):
+    """pad_frame_gds folders of the active PDK (C1D: <pdk>/PadFrame_C1D/..., <pdk>/../PadFrame_C1D/...)"""
+    prof = prof or PDK
+    return [os.path.join(d, *sub) for sub in prof["frame_subs"] for d in [pdk_root] + pdk_ancestors(pdk_root, prof)]
+
+
+def default_frame_gds(pdk_root, n):
+    """frame<N>mmx<N>mm.gds of the active PDK. C1D: <pdk>/../PadFrame_C1D/pad_frame_gds/... (as before);
+    CP8D: the first folder of frame_dirs() that holds it."""
+    f = f"frame{n}mmx{n}mm.gds"
+    if PDK["kind"] == "c1d":
+        return os.path.join(os.path.dirname(pdk_root), "PadFrame_C1D", "pad_frame_gds", f)
+    cands = [os.path.join(d, f) for d in frame_dirs(pdk_root)]
+    return next((c for c in cands if os.path.isfile(c)), cands[0])
+
+
+def default_deck(pdk_root):
+    """the SCL DRC deck of the active PDK (CP8D: drc.lydrc, else cp8d_drc.drc - the PDK ships both, same rules)"""
+    cands = [os.path.join(pdk_root, *rel) for rel in PDK["deck"]]
+    return next((c for c in cands if os.path.isfile(c)), cands[0])
+
+
+def lib_gds_files(pdk_root, prof=None):
+    """{library name: GDS path} of the PDK's standard-cell and I/O libraries (core first)"""
+    prof = prof or PDK
+    return collections.OrderedDict((k, os.path.join(pdk_root, *prof["lib_dir"], k + ".gds"))
+                                   for k in (prof["core"],) + tuple(prof["io"]))
+
+
+def chip_pdk_kind(chip_gds, roots):
+    """'c1d' / 'cp8d' from the cell names of a chip GDS: the PDK whose library + frame cells it uses (names that both
+    PDKs have, e.g. PVDD01, are not counted). None when it cannot tell."""
+    try:
+        ly = pya.Layout()
+        ly.read(chip_gds)
+        names = {c.name for c in ly.each_cell()}
+    except Exception:
+        return None
+    libs = {}
+    for k, root in roots.items():
+        cells = set()
+        for f in list(lib_gds_files(root, PDK_KINDS[k]).values()):
+            if os.path.isfile(f):
+                l2 = pya.Layout()
+                l2.read(f)
+                cells |= {c.name for c in l2.each_cell()}
+        cells.add(PDK_KINDS[k]["logo"])
+        libs[k] = cells
+    if len(libs) < 2:
+        return None
+    common = libs["c1d"] & libs["cp8d"]
+    score = {k: len(names & (v - common)) for k, v in libs.items()}
+    if score["c1d"] == score["cp8d"]:
+        return None
+    return max(score, key=score.get)
+
+
+def choose_pdk(a):
+    """Sets a.pdk_root and returns the PDK kind.
+    --pdk-kind c1d/cp8d: that PDK. --pdk-root given: its contents (sclc1d/ or scl_cp8d/).
+    --status / --form-only: the PDK of the last full run (integration_report.json).
+    Neither given: the installed PDK the chip GDS was built with (cell names), so a C1D design still finds the C1D PDK
+    while $PDK_ROOT points to CP8D (and the other way round); C1D when it cannot tell (original behaviour)."""
+    if a.pdk_kind != "auto":
+        a.pdk_root = a.pdk_root or find_pdk_root(a.pdk_kind)
+        return a.pdk_kind
+    if a.pdk_root:
+        return detect_pdk_kind(a.pdk_root)
+    if a.status or a.form_only:
+        out = os.path.abspath(a.out_dir or os.path.join(os.path.abspath(a.design_dir), "step14_tapeout"))
+        try:
+            d = json.load(open(os.path.join(out, "reports", "integration_report.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        kind = d.get("pdk_kind") or (detect_pdk_kind(d["pdk_root"]) if d.get("pdk_root") else None)
+        if kind:
+            a.pdk_root = d.get("pdk_root") if d.get("pdk_root") and detect_pdk_kind(d["pdk_root"]) == kind \
+                and os.path.isdir(d["pdk_root"]) else find_pdk_root(kind)
+            return kind
+    roots = {k: find_pdk_root(k) for k in ("c1d", "cp8d")}
+    roots = {k: r for k, r in roots.items() if os.path.isdir(os.path.join(r, PDK_KINDS[k]["folder"]))}
+    kind = None
+    if len(roots) == 2:
+        chip = a.chip_gds or os.path.join(a.design_dir, "step10_gdsii", "results", "chip_top_with_padframe.gds")
+        kind = chip_pdk_kind(chip, roots) if os.path.isfile(chip) and not (a.status or a.form_only) else None
+    elif len(roots) == 1:
+        kind = next(iter(roots))
+    kind = kind or "c1d"
+    a.pdk_root = roots.get(kind) or find_pdk_root(kind)
+    return kind
+
+
+def find_pdk_root(kind="auto"):
+    """The SCL PDK (open_pdks folder with sclc1d/ or scl_cp8d/): $PDK_ROOT, then the usual places (same search as
+    check_deps.sh). auto: C1D first (original behaviour), then CP8D."""
+    folders = {"auto": ("sclc1d", "scl_cp8d"), "c1d": ("sclc1d",), "cp8d": ("scl_cp8d",)}[kind or "auto"]
     env = os.environ.get("PDK_ROOT", "")
-    if env and os.path.isdir(os.path.join(env, "sclc1d")):
-        return os.path.abspath(env)
+    for fo in folders:
+        if env and os.path.isdir(os.path.join(env, fo)):
+            return os.path.abspath(env)
     home = os.path.expanduser("~")
-    for pat in (os.path.join(home, "pdk", "*", "open_pdks"), "/opt/pdk/*/open_pdks",
-                os.path.join(TOOL_DIR, "..", "pdk", "*", "open_pdks"), os.path.join(TOOL_DIR, "pdk", "*", "open_pdks"),
-                os.path.join(home, "*", "open_pdks"), os.path.join(home, "pdk", "open_pdks")):
-        for c in sorted(glob.glob(pat)):
-            if os.path.isdir(os.path.join(c, "sclc1d")):
-                return os.path.realpath(c)
-    return env or os.path.join(home, "pdk", "scl_c1d_17092026", "open_pdks")
+    pats = [os.path.join(home, "pdk", "*", "open_pdks"), "/opt/pdk/*/open_pdks",
+            os.path.join(TOOL_DIR, "..", "pdk", "*", "open_pdks"), os.path.join(TOOL_DIR, "pdk", "*", "open_pdks"),
+            os.path.join(home, "*", "open_pdks"), os.path.join(home, "pdk", "open_pdks")]
+    for fo in folders:
+        extra = []
+        if fo == "scl_cp8d":           # the CP8D release unpacks open_pdks several levels deep
+            extra = [os.path.join(base, *["*"] * k, "open_pdks") for base in (os.path.join(home, "pdk"), "/opt/pdk")
+                     for k in range(2, 6)]
+        for pat in pats + extra:
+            for c in sorted(glob.glob(pat)):
+                if os.path.isdir(os.path.join(c, fo)):
+                    return os.path.realpath(c)
+    return env or os.path.join(home, *PDK_KINDS["cp8d" if kind == "cp8d" else "c1d"]["default_root"])
 # design-flow files the tool reads; a path given on the command line (or saved by the last full run) replaces the default
 INPUT_DEFAULTS = {"drc_summary": "step11_drc/reports/drc_summary.txt",
                   "lvs_status": "step12_lvs/reports/lvs_status.txt",
@@ -307,7 +473,7 @@ def preflight(a, run):
                              bbox_um=[bb.left, bb.bottom, bb.right, bb.top], dbu=tok.dbu,
                              cells=sorted(c.name for c in tok.each_cell()),
                              layers=sorted(f"{l}/{d}" for l, d in regs), layer999_polygons=n999)
-    run.check("tok_999", "deck lines 93-122", "block carries at most one layer-999 polygon", n999 <= 1,
+    run.check("tok_999", PDK["deck999_ref"], "block carries at most one layer-999 polygon", n999 <= 1,
               f"{n999} polygon(s) on 999/0; block {bb.width():g} x {bb.height():g} um, layers {run.data['token']['layers']}")
     drawn_not_ignored = pya.Region()
     for (l, d), r in regs.items():
@@ -315,7 +481,7 @@ def preflight(a, run):
             drawn_not_ignored += r
     if n999:
         drawn_not_ignored -= regs[IGNORE_DRC]
-    run.check("tok_covered", "deck lines 93-122", "block geometry lies under its own layer-999 marker",
+    run.check("tok_covered", PDK["deck999_ref"], "block geometry lies under its own layer-999 marker",
               drawn_not_ignored.is_empty(), f"{drawn_not_ignored.area() * tok.dbu ** 2:.1f} um2 outside the marker",
               status=None if drawn_not_ignored.is_empty() else "WARN")
 
@@ -360,10 +526,10 @@ def preflight(a, run):
         frame_ev = f"cell {frame_name}"
     else:
         # say what is missing and how to fix it (a pad ring rebuilt from single pad cells is not the SCL frame)
-        pads = sorted({c.name for c in chip.each_cell() if re.fullmatch(r"(A?IPAD\d+|OPAD\d+|PV(DD|SS)01|SPAD\d+)", c.name)})
+        pads = sorted({c.name for c in chip.each_cell() if re.fullmatch(PDK["pad_rx"], c.name)})
         frame_ev = (f"no cell '{frame_name}' in the chip" + (f" (pad cells placed one by one: {', '.join(pads)})" if pads else "")
-                    + ("; SCL logo cell 'OS_SCL_logo' missing too" if not chip.cell("OS_SCL_logo") else "")
-                    + f" - place the core in the SCL frame GDS {frame_name}.gds (PadFrame_C1D/pad_frame_gds; frame "
+                    + (f"; SCL logo cell '{PDK['logo']}' missing too" if not chip.cell(PDK["logo"]) else "")
+                    + f" - place the core in the SCL frame GDS {frame_name}.gds ({PDK['frame_label']}; frame "
                     "document: pads may be replaced, step 3)"
                     + (" - pads on the frame slots: run  silicon-token-gds-frame --chip <chip.gds> --out <new.gds>  "
                        "(apply_scl_frame.py) and use the new GDS" if pads else ""))
@@ -378,7 +544,7 @@ def preflight(a, run):
             while not it.at_end():
                 owners[chip.cell(it.cell_index()).name] += 1
                 it.next()
-    run.check("chip_999", "deck lines 93-122", "layer-999 polygons: chip + block <= 2 (deck limit)",
+    run.check("chip_999", PDK["deck999_ref"], "layer-999 polygons: chip + block <= 2 (deck limit)",
               c999 + n999 <= 2, f"chip {c999} {dict(owners) or ''} + block {n999} = {c999 + n999}")
 
     # sign-off status of the design flow
@@ -461,6 +627,11 @@ def integrate(a, run, tok, chip):
     if not run.check("names", "3b-II", "no cell-name clash between block and chip", not clash, f"clashes {clash}"):
         return None
     # logo boxes (top coordinates)
+    if not chip.cell(a.logo_cell) and not getattr(a, "logo_cell_given", True):
+        # the frame logo cell may carry a $n suffix after a GDS merge (CP8D frames: OS_SCL_logo$1)
+        alt = sorted(c.name for c in chip.each_cell() if re.fullmatch(r"OS_SCL_logo(\$\d+)?", c.name))
+        if alt:
+            a.logo_cell = alt[0]
     logo_boxes = []
     if chip.cell(a.logo_cell):
         place = placements(ctop, chip)
@@ -499,17 +670,17 @@ def integrate(a, run, tok, chip):
         logo_has = not pya.Region(chip.cell(a.logo_cell).begin_shapes_rec(li)).is_empty()
     add = logo_boxes and ((a.logo_999 == "auto" and not logo_has) or a.logo_999 == "on")
     if add and chip999 + tok999 + len(logo_boxes) > 2:
-        run.check("logo999", "deck lines 93-122", f"layer-999 box over {a.logo_cell}", False,
+        run.check("logo999", PDK["deck999_ref"], f"layer-999 box over {a.logo_cell}", False,
                   f"not added: chip {chip999} + block {tok999} + {len(logo_boxes)} > 2 (deck limit)", status="WARN")
         add = False
     if add:
         li = li if li is not None else chip.insert_layer(pya.LayerInfo(*IGNORE_DRC))
         for b in logo_boxes:
             top.shapes(li).insert(pya.DBox(b.left, b.bottom, b.right, b.top))
-        run.check("logo999", "deck lines 93-122", f"layer-999 box over the SCL frame logo ({a.logo_cell})", True,
+        run.check("logo999", PDK["deck999_ref"], f"layer-999 box over the SCL frame logo ({a.logo_cell})", True,
                   f"added {len(logo_boxes)} box(es) {run.data['logo_boxes_um']}", status="INFO")
     elif logo_boxes:
-        run.check("logo999", "deck lines 93-122", f"layer-999 over the SCL frame logo ({a.logo_cell})", True,
+        run.check("logo999", PDK["deck999_ref"], f"layer-999 over the SCL frame logo ({a.logo_cell})", True,
                   f"{'already in the SCL logo cell (frame as supplied)' if logo_has else 'not added (--logo-999 off)'}; "
                   f"layer-999 polygons: frame {chip999} + block {tok999}", status="INFO")
     base = f"{sn}_{a.design_name}_{a.date}_{a.version}"
@@ -543,7 +714,7 @@ def frame_with_replaced_pads(c, ly, rc, rly, io_names):
 
 def lib_refs(a):
     refs = {}
-    files = [os.path.join(a.pdk_root, "sclc1d", "digital_c1d", "gds", f) for f in ("core_c1d.gds", "io_c1d.gds")]
+    files = list(lib_gds_files(a.pdk_root).values())
     if a.frame_gds:
         files.append(a.frame_gds)
     for f in files:
@@ -580,7 +751,7 @@ def verify(a, run, tok_file):
         if (ly.get_info(li).layer, ly.get_info(li).datatype) == IGNORE_DRC:
             n999 = pya.Region(top.begin_shapes_rec(li)).count()
     run.data["layer999_polygons"] = n999
-    run.check("n999", "deck lines 93-122", "layer-999 polygons in the top cell <= 2", n999 <= 2, f"{n999}")
+    run.check("n999", PDK["deck999_ref"], "layer-999 polygons in the top cell <= 2", n999 <= 2, f"{n999}")
 
     # block unchanged
     blk = ly.cell(sn + "_SN")
@@ -634,7 +805,8 @@ def verify(a, run, tok_file):
 
     # library cells identical to the PDK (not edited, not renamed)
     same, diff, compared, replaced = [], [], 0, []
-    io_names = {n for n, lst in refs.items() for f, rly, rc in lst if os.path.basename(f) == "io_c1d.gds"}
+    io_files = {k + ".gds" for k in PDK["io"]}
+    io_names = {n for n, lst in refs.items() for f, rly, rc in lst if os.path.basename(f) in io_files}
     for c in ly.each_cell():
         if c.name not in refs:
             continue
@@ -682,6 +854,8 @@ def verify(a, run, tok_file):
 def deck_version(deck):
     head = open(deck, errors="ignore").read(4000)
     m = re.search(r"///\s*([\d.]+)\s+(\d{1,2}-\w{3}-\d{4})", head)
+    if not m:                                   # CP8D deck header: '/// 1.1      16/09/2026     Created'
+        m = re.search(r"///\s*([\d.]+)\s+(\d{1,2}/\d{1,2}/\d{4})", head)
     return (m.group(1), m.group(2)) if m else ("unknown", "unknown")
 
 
@@ -772,7 +946,7 @@ def run_drc(a, run, ly):
 
     # supplementary PDK-document rules (internal only)
     supp = os.path.join(TOOL_DIR, "drc_supplement.drc")
-    if os.path.isfile(supp) and not a.skip_supplement:
+    if os.path.isfile(supp) and not a.skip_supplement and PDK["supplement"]:     # written for the C1D document
         sdb = os.path.join(res, base + "_drc_supplement.lyrdb")
         with open(os.path.join(a.out_dir, "logs", "drc_supplement.log"), "w") as lf:
             subprocess.run([kl, "-b", "-r", supp, "-rd", f"input={gds}", "-rd", f"top_cell={sn}",
@@ -793,7 +967,7 @@ def write_drc_txt(a, run, drc, gds_md5):
     d = run.data
     bb = d.get("final_bbox_um")
     lines = [
-        "SCL C1D (1.2 um CMOS) DRC REPORT",
+        f"{PDK['label']} DRC REPORT",
         "=" * 78,
         f"Silicon No.            : {sn}",
         f"Design name            : {a.design_name}",
@@ -802,7 +976,7 @@ def write_drc_txt(a, run, drc, gds_md5):
         f"Top cell               : {sn}",
         f"Die / window           : {bb[2]:g} x {bb[3]:g} um, bottom-left at (0,0)" if bb else "",
         f"DRC rule file          : {os.path.basename(a.deck)}  version {d['deck']['version']} ({d['deck']['date']}), "
-        f"SCL C1D PDK (unmodified)",
+        f"{PDK['name']} PDK (unmodified)",
         f"DRC tool               : {d['deck']['klayout']} (batch mode: klayout -b -r {os.path.basename(a.deck)})",
         f"Run date               : {datetime.datetime.now().strftime('%d-%m-%Y %H:%M')}",
         f"Layer 999 (ignore_drc) : {d['layer999_polygons']} polygon(s): Silicon No. block"
@@ -910,7 +1084,7 @@ def write_reports(a, run, drc_txt, md5_path):
         verdict = "READY FOR UPLOAD (complete the ACTION items)"
     md = [f"# Tapeout checklist - {sn} ({a.design_name})", "",
           f"Generated {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} by silicon_token_gds.py {TOOL_VERSION} "
-          f"following \"Comprehensive Procedure Document - SCL 1.2 micron Open PDK\".", "",
+          f"following \"{PDK['procedure']}\".", "",
           f"**Verdict: {verdict}**", "",
           "Upload on echiphub 'Submit Final Design' (`submission/`, all four mandatory):", "",
           f"1. Completed Final GDSII File: `{base}.gds` (top cell `{sn}`)",
@@ -965,9 +1139,14 @@ def write_reports(a, run, drc_txt, md5_path):
 
 
 def pdk_release(pdk_root):
-    """name of the SCL PDK release the open_pdks tree was installed from, e.g. SCL_C1D_PDK_17092026"""
+    """name of the SCL PDK release the open_pdks tree was installed from, e.g. SCL_C1D_PDK_17092026, SCL_CP8D_PDK_v1"""
     base = os.path.dirname(os.path.abspath(pdk_root))
-    found = sorted(glob.glob(os.path.join(base, "SCL_C1D_PDK_*")) + glob.glob(os.path.join(base, "*", "SCL_C1D_PDK_*")))
+    rg = PDK["release_glob"]
+    found = []
+    for b in pdk_ancestors(pdk_root):            # C1D: only the parent folder (as before)
+        found = sorted(glob.glob(os.path.join(b, rg)) + glob.glob(os.path.join(b, "*", rg)))
+        if found:
+            break
     if not found:
         return os.path.basename(base), ""
     name = os.path.basename(found[-1])
@@ -976,10 +1155,10 @@ def pdk_release(pdk_root):
 
 
 def library_usage(d, pdk_root):
-    """which PDK libraries the final GDS uses: {core_c1d: [...], io_c1d: [...], frame: [...]} + outside cells"""
+    """which PDK libraries the final GDS uses: {core_c1d: [...], io_c1d: [...], frame: [...]} + outside cells
+    (CP8D: std_cells_cp8d, pads_cp8d, CORNER)"""
     libs = {}
-    for key in ("core_c1d", "io_c1d"):
-        f = os.path.join(pdk_root, "sclc1d", "digital_c1d", "gds", key + ".gds")
+    for key, f in lib_gds_files(pdk_root).items():
         if os.path.isfile(f):
             ly = pya.Layout()
             ly.read(f)
@@ -1056,7 +1235,7 @@ def frame_pad_labels(n_mm):
     out = {}
     for i in top.each_inst():
         cell = ly.cell(i.cell_index).name
-        if cell == "OS_SCL_logo":
+        if cell == PDK["logo"]:
             continue
         bb = i.bbox().to_dtype(dbu)
         d = i.cplx_trans.disp
@@ -1159,7 +1338,7 @@ def form_checklist(d, out_dir):
         ("Top Cell Name is Silicon number?", yn(ok("top_name")), f"top cell {d['silicon_no']} (case-sensitive)"),
         ("Final Chip Origin at (0, 0)?", yn(ok("window")), ev("window")),
         ("Is DRC Report clean with latest released version?", yn(ok("drc")),
-         f"0 rule violations in the design with {os.path.basename(deck.get('path', 'c1d_drc.drc'))} v{deck.get('version')} "
+         f"0 rule violations in the design with {os.path.basename(deck.get('path', os.path.join(*PDK['deck'][0])))} v{deck.get('version')} "
          f"({deck.get('date')}); " + (f"{dr.get('logo_items')} items lie inside SCL's own frame logo cell; " if dr.get("logo_items") else "")
          + "confirm on the echiphub portal that this is the latest DRC file" if ok("drc") else ev("drc")),
         ("Final DRC run reports included?", yn(drc_sub), f"{base}_drc.txt in submission/"),
@@ -1187,14 +1366,17 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
     md5 = md5_of(gds)
     um = lambda v: f"{v:g}"
     row = lambda i, item, name, ver: f"  {i:<3}{item:<18}{name:<38}{ver}"
-    lrow = lambda i, item, ref, used, out: f"  {i:<3}{item:<23}{ref:<11}{used:<6}{out}"
+    rw = max(11, len(PDK["core"]) + 2)              # C1D: 11 (core_c1d / io_c1d)
+    lrow = lambda i, item, ref, used, out: f"  {i:<3}{item:<23}{ref:<{rw}}{used:<6}{out}"
     pdk_root = d.get("pdk_root") or os.path.abspath(os.path.join(os.path.dirname(d["deck"]["path"]), *[".."] * 5))
     rel, rdate = pdk_release(pdk_root)
     use, outside = library_usage(d, pdk_root)
-    out_txt = ("None" + (f" (own hard macros built from core_c1d cells: {', '.join(use['design_macros'])})"
+    core, io = PDK["core"], PDK["io"][0]
+    io_used = sorted(n for k in PDK["io"] for n in use.get(k, []))
+    out_txt = ("None" + (f" (own hard macros built from {core} cells: {', '.join(use['design_macros'])})"
                          if use.get("design_macros") else "")) if not outside else "check: " + ", ".join(outside)
     proj = load_project_info(out_dir, d.get("project_info_file"))
-    tech = proj.get("technology_node") or "SCL 1.2 µm"
+    tech = proj.get("technology_node") or PDK["node"]
     sdcf = sdc_frequency(design_dir or d.get("design_dir"))
     dm = re.search(r"_(\d{2})(\d{2})(\d{4})_v\d+$", base)
     sub_date = f"{dm.group(1)}-{dm.group(2)}-{dm.group(3)}" if dm else datetime.date.today().strftime("%d-%m-%Y")
@@ -1257,7 +1439,7 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
           row("1", "Operating System", f"{os_name}{wsl}", os_ver),
           row("2", "Layout Tool", "OpenROAD", orv),
           row("3", "DRC Tool", "KLayout", klv),
-          row("4", "DRC Rule file", "c1d_drc.drc (SCL C1D DRC rules)", f"{d['deck']['version']} ({d['deck']['date']})"),
+          row("4", "DRC Rule file", f"{os.path.basename(d['deck']['path'])} ({PDK['deck_desc']})", f"{d['deck']['version']} ({d['deck']['date']})"),
           f"  (not asked on the form: synthesis {yv})",
           "",
           "Section 4 of 9 - Die information",
@@ -1280,13 +1462,14 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
           f"    GDSII MD5 checksum value     : {md5}",
           "",
           "Section 5 of 9 - SCL PDK dataset information",
-          f"  SCL PDK name with version      : {rel}" + (f" (SCL 1.2 um CMOS C1D open-source PDK, release {rdate})" if rdate else ""),
+          f"  SCL PDK name with version      : {rel}" + (f" ({PDK['release_desc']}, release {rdate})" if rdate else
+                                                         f" ({PDK['release_desc']})" if PDK["kind"] != "c1d" else ""),
           lrow("#", "PDK Item", "Reference", "Used", "Outside library name and origin"),
-          lrow("1", "Standard cell library", "core_c1d", "Yes" if use.get("core_c1d") else "No", out_txt),
-          lrow("2", "IO library", "io_c1d", "Yes" if use.get("io_c1d") else "No", out_txt),
-          f"  (cells used: core_c1d {len(use.get('core_c1d', []))} - {', '.join(use.get('core_c1d', []))}; "
-          f"io_c1d {len(use.get('io_c1d', []))} - {', '.join(use.get('io_c1d', []))}; "
-          f"pad frame {', '.join(use.get('frame', [])) or '-'} from PadFrame_C1D; all geometry-identical to the PDK GDS)",
+          lrow("1", "Standard cell library", core, "Yes" if use.get(core) else "No", out_txt),
+          lrow("2", "IO library", io, "Yes" if io_used else "No", out_txt),
+          f"  (cells used: {core} {len(use.get(core, []))} - {', '.join(use.get(core, []))}; "
+          f"{'/'.join(PDK['io'])} {len(io_used)} - {', '.join(io_used)}; "
+          f"pad frame {', '.join(use.get('frame', [])) or '-'} from {PDK['frame_from']}; all geometry-identical to the PDK GDS)",
           "",
           "Section 6 of 9 - COB package type and pin details",
           "  Package type and pin details (text for the form):",
@@ -1377,7 +1560,7 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
     today = datetime.date.today().strftime("%d-%m-%Y")
     deliv = d.get("deliverable")
     proj = load_project_info(out_dir, d.get("project_info_file"))
-    tech = proj.get("technology_node") or "SCL 1.2 µm"
+    tech = proj.get("technology_node") or PDK["node"]
     dm = re.search(r"_(\d{2})(\d{2})(\d{4})_v\d+$", base)
     sub_date = f"{dm.group(1)}-{dm.group(2)}-{dm.group(3)}" if dm else today
     rows = lambda pairs: "\n".join(f"{tex(k)} & {tex(v)} \\\\ \\hline" for k, v in pairs)
@@ -1395,7 +1578,7 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
          r"\begin{document}",
          r"\begin{tabularx}{\textwidth}{@{}l>{\centering\arraybackslash}Xr@{}}",
          (rf"\includegraphics[height=15mm]{{{logos['scl']}}}" if "scl" in logos else "") + " & " +
-         r"{\Large\bfseries DESIGN TAPEOUT SUBMISSION FORM}\newline (For SCL OPEN SOURCE 1.2\,\textmu m Design)"
+         r"{\Large\bfseries DESIGN TAPEOUT SUBMISSION FORM}\newline (For SCL OPEN SOURCE " + PDK["node_tex"] + " Design)"
          + " & " + (rf"\includegraphics[height=15mm]{{{logos['nielit']}}}" if "nielit" in logos else "") + r" \\",
          r"\end{tabularx}",
          r"\medskip\hrule\medskip",
@@ -1425,7 +1608,7 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
          "\n".join(f"{i} & {tex(a)} & {tex(b)} & {tex(c)} \\\\ \\hline" for i, a, b, c in (
              (1, "Operating System", os_name + wsl, os_ver), (2, "Layout Tool", "OpenROAD", orv),
              (3, "DRC Tool", "KLayout", klv),
-             (4, "DRC Rule file", "c1d_drc.drc (SCL C1D DRC rules)", f"{d['deck']['version']} ({d['deck']['date']})"))),
+             (4, "DRC Rule file", f"{os.path.basename(d['deck']['path'])} ({PDK['deck_desc']})", f"{d['deck']['version']} ({d['deck']['date']})"))),
          r"\end{tabularx}",
          r"\sect{Section 4 of 9 -- Die information}",
          r"\begin{tabularx}{\textwidth}{|>{\bfseries}p{58mm}|Y|}\hline",
@@ -1440,9 +1623,11 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
          rf"\textbf{{SCL PDK name with version:}} {tex(rel)}" + (f" (release {rdate})" if rdate else "") + r"\par\smallskip",
          r"\begin{tabularx}{\textwidth}{|c|l|l|c|Y|}\hline \textbf{\#} & \textbf{PDK Item} & \textbf{Reference} & "
          r"\textbf{Used} & \textbf{Outside library name and origin} \\ \hline",
-         f"1 & Standard cell library & core\\_c1d & {'Yes' if use.get('core_c1d') else 'No'} & "
+         f"1 & Standard cell library & {tex(PDK['core']).replace(chr(92) + 'allowbreak{}', '')} & "
+         f"{'Yes' if use.get(PDK['core']) else 'No'} & "
          f"{tex('None' if not outside else ', '.join(outside))} \\\\ \\hline",
-         f"2 & IO library & io\\_c1d & {'Yes' if use.get('io_c1d') else 'No'} & "
+         f"2 & IO library & {tex(PDK['io'][0]).replace(chr(92) + 'allowbreak{}', '')} & "
+         f"{'Yes' if any(use.get(k) for k in PDK['io']) else 'No'} & "
          f"{tex('None' if not outside else ', '.join(outside))} \\\\ \\hline",
          r"\end{tabularx}",
          r"\sect{Section 6 of 9 -- COB package type and pin details}",
@@ -1898,7 +2083,7 @@ def make_snapshots(gds, out_dir, pdk_root, block_bbox):
     try:
         view = pya.LayoutView()
         view.load_layout(gds, True)
-        lyp = os.path.join(pdk_root, "sclc1d", "libs.tech", "klayout", "tech", "scl_c1d.lyp")
+        lyp = os.path.join(pdk_root, *PDK["lyp"])
         if os.path.isfile(lyp):
             view.load_layer_props(lyp)
         view.max_hier()
@@ -1963,7 +2148,7 @@ def write_tapeout_report(d, out_dir, design_dir, pdk_root):
          r"\begin{tabularx}{\textwidth}{@{}l>{\centering\arraybackslash}Xr@{}}",
          (rf"\includegraphics[height=14mm]{{{logos['scl']}}}" if "scl" in logos else "") + " & " +
          rf"{{\Large\bfseries TAPEOUT REPORT}}\newline {T(sn)} -- {T(d.get('design_name') or base)}\newline"
-         rf"{{\small SCL 1.2\,\textmu m C1D -- {datetime.datetime.now():%d-%m-%Y %H:%M} -- silicon\_token\_gds.py "
+         rf"{{\small {PDK['short_tex']} -- {datetime.datetime.now():%d-%m-%Y %H:%M} -- silicon\_token\_gds.py "
          rf"{T(TOOL_VERSION)}}}" + " & " + (rf"\includegraphics[height=14mm]{{{logos['nielit']}}}" if "nielit" in logos else "")
          + r" \\", r"\end{tabularx}", r"\medskip\hrule",
          r"\sect{1. Summary}",
@@ -2125,11 +2310,17 @@ def main():
     ap.add_argument("--logo-999", choices=("auto", "on", "off"), default="auto",
                     help="layer-999 box over the SCL frame logo: auto = only if the logo has none (the SCL C1D frames "
                          "already carry one), never above the deck limit of 2 polygons")
-    ap.add_argument("--logo-cell", default="OS_SCL_logo")
+    ap.add_argument("--logo-cell", help="SCL logo cell of the pad frame (default: OS_SCL_logo for C1D, OS_SCL_logo$1 for CP8D)")
     ap.add_argument("--requisition", help="Silicon No. requisition .docx (default: Silicon_Number_Requisition*.docx in the design dir)")
-    ap.add_argument("--pdk-root", default=find_pdk_root())
-    ap.add_argument("--deck")
-    ap.add_argument("--frame-gds", help="default: <pdk>/../PadFrame_C1D/pad_frame_gds/frame<N>mmx<N>mm.gds")
+    ap.add_argument("--pdk-root", help="SCL open_pdks folder (holds sclc1d/ or scl_cp8d/); default $PDK_ROOT or found "
+                                       "in ~/pdk")
+    ap.add_argument("--pdk-kind", choices=("auto", "c1d", "cp8d"), default="auto",
+                    help="SCL PDK: auto = from --pdk-root (sclc1d/ -> C1D 1.2 um, scl_cp8d/ -> CP8D 0.8 um); without "
+                         "--pdk-root the installed PDK whose library cells the chip GDS uses (C1D if it cannot tell)")
+    ap.add_argument("--deck", help="default: C1D sclc1d/libs.tech/klayout/tech/drc/c1d_drc.drc, CP8D "
+                                   "scl_cp8d/libs.tech/klayout/tech/drc/drc.lydrc")
+    ap.add_argument("--frame-gds", help="default: <pdk>/../PadFrame_C1D/pad_frame_gds/frame<N>mmx<N>mm.gds (C1D); "
+                                        "Padframe_database/pad_frame_gds/frame<N>mmx<N>mm.gds above PDK_ROOT (CP8D)")
     ap.add_argument("--grid", type=float, default=0.005)
     ap.add_argument("--out-dir")
     ap.add_argument("--force", action="store_true",
@@ -2157,8 +2348,11 @@ def main():
     ap.add_argument("--form-only", action="store_true",
                     help="only rebuild reports/tapeout_form_prefill.txt from the last run (GDS is not rebuilt)")
     a = ap.parse_args()
-    FRAME_DIRS[:] = [os.path.join(d, "PadFrame_C1D", "pad_frame_gds")
-                     for d in (a.pdk_root, os.path.dirname(os.path.abspath(a.pdk_root)))]
+    kind = choose_pdk(a)
+    set_pdk(kind)
+    a.logo_cell_given = bool(a.logo_cell)
+    a.logo_cell = a.logo_cell or PDK["logo"]
+    FRAME_DIRS[:] = frame_dirs(a.pdk_root)
 
     a.design_dir = os.path.abspath(a.design_dir)
     a.out_dir = os.path.abspath(a.out_dir or os.path.join(a.design_dir, "step14_tapeout"))
@@ -2175,12 +2369,15 @@ def main():
         print("REFUSED: " + lock)
         return 3
     a.chip_gds = os.path.abspath(a.chip_gds or os.path.join(a.design_dir, "step10_gdsii", "results", "chip_top_with_padframe.gds"))
-    a.deck = a.deck or os.path.join(a.pdk_root, "sclc1d", "libs.tech", "klayout", "tech", "drc", "c1d_drc.drc")
+    a.deck = a.deck or default_deck(a.pdk_root)
     for sub in ("results", "reports", "logs", "submission"):
         os.makedirs(os.path.join(a.out_dir, sub), exist_ok=True)
     run = Run(os.path.join(a.out_dir, "logs", "tapeout.log"))
     run.say(f"silicon_token_gds.py {TOOL_VERSION}  {datetime.datetime.now():%Y-%m-%d %H:%M:%S}")
     run.say(f"  design {a.design_dir}\n  block  {a.token_gds}\n  chip   {a.chip_gds}\n  out    {a.out_dir}")
+    if PDK["kind"] != "c1d":
+        run.say(f"  pdk    {PDK['label']}: {a.pdk_root}\n  deck   {a.deck}")
+    run.data["pdk_kind"] = PDK["kind"]
 
     bad_args = []
     if not re.fullmatch(r"[A-Za-z0-9-]+", a.design_name):
@@ -2206,8 +2403,7 @@ def main():
         return 1
     tok, chip = pre
     n = run.data["die_mm"]
-    a.frame_gds = a.frame_gds or os.path.join(os.path.dirname(a.pdk_root), "PadFrame_C1D", "pad_frame_gds",
-                                              f"frame{n}mmx{n}mm.gds")
+    a.frame_gds = a.frame_gds or default_frame_gds(a.pdk_root, n)
     if not integrate(a, run, tok, chip):
         run.say("TAPEOUT PACKAGE: FAIL (integration)")
         return 1

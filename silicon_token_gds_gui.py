@@ -46,19 +46,72 @@ CHECK = os.path.join(HERE, "check_deps.sh")
 PADLOG = os.path.join(HERE, "padframe_log.py")   # builds a pad-frame log from the design files
 
 
-def find_pdk_root():
-    """The SCL C1D PDK (open_pdks folder with sclc1d/): $PDK_ROOT, then the usual places (same search as check_deps.sh)."""
+# SCL PDK folder inside open_pdks and its library GDS (C1D = SCL 1.2 um, the default; CP8D = SCL 0.8 um)
+PDK_FOLDERS = {"c1d": "sclc1d", "cp8d": "scl_cp8d"}
+PDK_LIBS = {"c1d": ("sclc1d/digital_c1d/gds", ("core_c1d", "io_c1d")),
+            "cp8d": ("scl_cp8d/libs.ref/digital_cp8d/gds", ("std_cells_cp8d", "pads_cp8d", "CORNER"))}
+PDK_LYP = {"c1d": "sclc1d/libs.tech/klayout/tech/scl_c1d.lyp", "cp8d": "scl_cp8d/libs.tech/klayout/tech/scl_cp8d.lyp"}
+
+
+def find_pdk_root(kind="c1d"):
+    """The SCL PDK (open_pdks folder with sclc1d/ - or scl_cp8d/ for kind 'cp8d'): $PDK_ROOT, then the usual places
+    (same search as check_deps.sh)."""
+    folder = PDK_FOLDERS[kind]
     env = os.environ.get("PDK_ROOT", "")
-    if env and os.path.isdir(os.path.join(env, "sclc1d")):
+    if env and os.path.isdir(os.path.join(env, folder)):
         return os.path.abspath(env)
     home = os.path.expanduser("~")
-    for pat in (os.path.join(home, "pdk", "*", "open_pdks"), "/opt/pdk/*/open_pdks",
-                os.path.join(HERE, "..", "pdk", "*", "open_pdks"), os.path.join(HERE, "pdk", "*", "open_pdks"),
-                os.path.join(home, "*", "open_pdks"), os.path.join(home, "pdk", "open_pdks")):
+    pats = [os.path.join(home, "pdk", "*", "open_pdks"), "/opt/pdk/*/open_pdks",
+            os.path.join(HERE, "..", "pdk", "*", "open_pdks"), os.path.join(HERE, "pdk", "*", "open_pdks"),
+            os.path.join(home, "*", "open_pdks"), os.path.join(home, "pdk", "open_pdks")]
+    if kind == "cp8d":                     # the CP8D release unpacks open_pdks several levels deep
+        pats += [os.path.join(b, *["*"] * k, "open_pdks") for b in (os.path.join(home, "pdk"), "/opt/pdk") for k in range(2, 6)]
+    for pat in pats:
         for c in sorted(glob.glob(pat)):
-            if os.path.isdir(os.path.join(c, "sclc1d")):
+            if os.path.isdir(os.path.join(c, folder)):
                 return os.path.realpath(c)
+    if kind == "cp8d":
+        return ""
     return env or os.path.join(home, "pdk", "scl_c1d_17092026", "open_pdks")
+
+
+def pdk_kind(root):
+    return "cp8d" if root and os.path.isdir(os.path.join(root, "scl_cp8d")) and not os.path.isdir(
+        os.path.join(root, "sclc1d")) else "c1d"
+
+
+def gds_cell_names(path):
+    """cell (structure) names of a GDS file, read without KLayout (STRNAME records)"""
+    names = set()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return names
+    i, n = 0, len(data)
+    while i + 4 <= n:
+        ln = int.from_bytes(data[i:i + 2], "big")
+        if ln < 4:
+            break
+        if data[i + 2] == 0x06:                       # STRNAME
+            names.add(data[i + 4:i + ln].rstrip(b"\0").decode("ascii", "replace"))
+        i += ln
+    return names
+
+
+def pdk_for_chip(chip_gds):
+    """open_pdks folder of the SCL PDK the chip GDS was built with (library cell names that only one PDK has);
+    DEFAULT_PDK (C1D) when only one PDK is installed or it cannot tell"""
+    roots = {k: find_pdk_root(k) for k in PDK_FOLDERS}
+    roots = {k: r for k, r in roots.items() if r and os.path.isdir(os.path.join(r, PDK_FOLDERS[k]))}
+    if len(roots) < 2 or not chip_gds or not os.path.isfile(chip_gds):
+        return DEFAULT_PDK
+    libs = {k: set().union(*[gds_cell_names(os.path.join(r, PDK_LIBS[k][0], f + ".gds")) for f in PDK_LIBS[k][1]])
+            for k, r in roots.items()}
+    common = libs["c1d"] & libs["cp8d"]
+    names = gds_cell_names(chip_gds)
+    score = {k: len(names & (v - common)) for k, v in libs.items()}
+    return roots["cp8d"] if score["cp8d"] > score["c1d"] else DEFAULT_PDK
 
 
 DEFAULT_PDK = find_pdk_root()
@@ -80,7 +133,7 @@ FIELDS = [
     ("lvs_status", "Core LVS result", "file", "step12_lvs/reports/lvs_status.txt - must say PASS"),
     ("padframe_log", "Pad-frame log", "file", "optional: step10_gdsii/logs/padframe.log - pad use (form sec. 6)"),
     ("sdc", "SDC constraints", "file", "optional: config/*.sdc - clock frequency check (form sec. 2)"),
-    ("pdk_root", "PDK_ROOT (open_pdks)", "dir", "SCL C1D PDK"),
+    ("pdk_root", "PDK_ROOT (open_pdks)", "dir", "SCL C1D PDK (sclc1d/) or SCL CP8D PDK (scl_cp8d/)"),
     ("out_dir", "Output folder", "dir", "default <design>/step14_tapeout"),
     ("place", "Block position", "text", "auto, or X,Y in um (lower-left corner)"),
     ("logo_999", "Layer 999 over SCL logo", "choice", "auto = only if the frame logo has none (SCL frames have one)"),
@@ -280,8 +333,20 @@ def input_args(v):
     return out
 
 
+def design_root(d):
+    """A folder that only holds the unpacked design (e.g. <name>.extract/<name>/ from a zip) means that design: if d
+    itself has no Silicon No. block, requisition form or step14_tapeout, and exactly one sub-folder has, use it."""
+    marks = lambda p: (glob.glob(os.path.join(p, "OS[0-9][0-9][0-9][0-9].gds")) or os.path.isdir(os.path.join(p, "step14_tapeout"))
+                       or glob.glob(os.path.join(p, "Silicon_Number_Requisition*.docx")))
+    if not os.path.isdir(d) or marks(d):
+        return d
+    subs = [os.path.join(d, x) for x in sorted(os.listdir(d))
+            if not x.startswith(".") and os.path.isdir(os.path.join(d, x)) and marks(os.path.join(d, x))]
+    return subs[0] if len(subs) == 1 else d
+
+
 def prefill(design_dir):
-    d = os.path.abspath(os.path.expanduser(design_dir))
+    d = design_root(os.path.abspath(os.path.expanduser(design_dir)))
     out_dir = os.path.join(d, "step14_tapeout")
     saved = {}
     sp = os.path.join(out_dir, SETTINGS)
@@ -297,7 +362,7 @@ def prefill(design_dir):
         for k, val in list(saved.items()):
             if isinstance(val, str) and (val == old_d or val.startswith(old_d + os.sep)):
                 saved[k] = d + val[len(old_d):]
-    if saved.get("pdk_root") and not os.path.isdir(os.path.join(saved["pdk_root"], "sclc1d")):
+    if saved.get("pdk_root") and not any(os.path.isdir(os.path.join(saved["pdk_root"], f)) for f in PDK_FOLDERS.values()):
         saved.pop("pdk_root")
     keep = lambda k, default: saved.get(k) if saved.get(k) and (not str(saved.get(k)).startswith("/")
                                                                   or os.path.exists(saved.get(k))) else default
@@ -310,13 +375,14 @@ def prefill(design_dir):
     info = read_requisition(req) if req else {}
     if not re.fullmatch(r"OS\d{4}", sn or ""):
         sn = info.get("silicon_no", "")
+    chip = framed_version(keep("chip_gds", best_candidate(d, "chip_gds")
+                               or os.path.join(d, "step10_gdsii", "results", "chip_top_with_padframe.gds")))
     v = dict(design_dir=d, token_gds=token, silicon_no=keep("silicon_no", sn),
              design_name=keep("design_name", makefile_var(d, "DESIGN_NAME") or camel(d)),
              version=keep("version", makefile_var(d, "TAPEOUT_VERSION") or "v0"),
              date=last_run_date(out_dir) or datetime.date.today().strftime("%d%m%Y"),
-             chip_gds=framed_version(keep("chip_gds", best_candidate(d, "chip_gds")
-                                         or os.path.join(d, "step10_gdsii", "results", "chip_top_with_padframe.gds"))),
-             requisition=req, pdk_root=keep("pdk_root", DEFAULT_PDK), out_dir=keep("out_dir", out_dir),
+             chip_gds=chip,
+             requisition=req, pdk_root=keep("pdk_root", None) or pdk_for_chip(chip), out_dir=keep("out_dir", out_dir),
              drc_summary=keep("drc_summary", best_candidate(d, "drc_summary")),
              lvs_status=keep("lvs_status", best_candidate(d, "lvs_status")),
              padframe_log=keep("padframe_log", best_candidate(d, "padframe_log")),
@@ -994,7 +1060,7 @@ def gui(design_dir):
         if not gds:
             messagebox.showinfo("KLayout", "No final GDS yet - run the tapeout first.")
             return
-        lyp = os.path.join(vars_["pdk_root"].get(), "sclc1d", "libs.tech", "klayout", "tech", "scl_c1d.lyp")
+        lyp = os.path.join(vars_["pdk_root"].get(), PDK_LYP[pdk_kind(vars_["pdk_root"].get())])
         cmd = ["klayout", gds] + (["-m", db] if db else []) + (["-l", lyp] if os.path.isfile(lyp) else [])
         subprocess.Popen(cmd)
 
@@ -1017,7 +1083,8 @@ def gui(design_dir):
         try:
             pi = json.load(open(path, encoding="utf-8"))
         except (OSError, ValueError):
-            pi = {"technology_node": "SCL 1.2 µm", "asic_type": "Digital", "introduction": "", "frequency": "",
+            pi = {"technology_node": "SCL 0.8 µm" if pdk_kind(vars_["pdk_root"].get()) == "cp8d" else "SCL 1.2 µm",
+                  "asic_type": "Digital", "introduction": "", "frequency": "",
                   "device_application": "", "workflow": []}
         top = tk.Toplevel(root)
         top.title(f"Project information (tapeout form section 2) - {path}")

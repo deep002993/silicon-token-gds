@@ -2,7 +2,7 @@
 
 Author: Deepak, Sr. VLSI Engineer, NIELIT CoE
 
-`silicon_token_gds.py` takes a finished SCL C1D chip (the core in its standard SCL pad frame) and the
+`silicon_token_gds.py` takes a finished SCL C1D chip (or an SCL 0.8 um CP8D chip, see *SCL 0.8 um CP8D PDK* at the end) (the core in its standard SCL pad frame) and the
 "Silicon No. GDS Block" issued on echiphub. It builds the files that the *Comprehensive Procedure Document - SCL 1.2
 micron Open PDK* asks for, for any design.
 
@@ -396,7 +396,13 @@ silicon-token-gds-frame --chip chip.gds --out chip_sclframe.gds --snap-pad-pins
   at the same place. The tape-out tool accepts such a frame and lists the replaced pads.
 - `--snap-pad-pins`: pin squares drawn on the bond pads by the pad-placement script are often off the 0.005 um grid;
   they are snapped (at most 2.5 nm, they must stay on the pad metal) and listed.
-- A self-check compares every layer with the input: only the frame's own shapes and the logo may be new.
+- Frame positions the chip leaves empty get the frame's own pad (the standard frame is used complete; the pads stay
+  unconnected - add them to the LVS netlist). If chip shapes lie where such a pad goes (e.g. a supply strap run
+  through the empty slot to the ring) the script stops and names them; remove them from the chip first.
+- A copy of `OS_SCL_logo` in the chip's top cell is removed (the frame brings the logo); a logo moved away from the
+  SCL position is reported.
+- A self-check compares every layer with the input: only the frame's own shapes, the logo and the frame pads on
+  unused positions may be new.
   The input GDS is never changed. Then run the SCL DRC deck (and LVS) on the output and use it as Chip GDS.
 
 ## Silicon No. block file with the wrong top cell (`OSxxxx_SN`)
@@ -425,3 +431,43 @@ items. `_drc.txt` lists them in their own column, apart from the design result.
 ## Supplementary check (internal)
 `drc_supplement.drc` (via over poly / over contact, a mandatory rule of the Digital reference document that the SCL deck
 does not check) is run and reported in the checklist only. It is never part of the submitted DRC report.
+
+## SCL 0.8 um CP8D PDK
+The same tool also handles chips built with the SCL CP8D (0.8 um CMOS) open-source PDK. Nothing changes for C1D:
+without options it still finds and uses the C1D PDK for a C1D chip.
+
+```bash
+# PDK_ROOT = the CP8D open_pdks folder (it holds scl_cp8d/)
+export PDK_ROOT=<...>/Open_Source_SCL_0.8micron_PDK_digital/open_source_scl_cp8d/open_pdks
+python3 silicon_token_gds.py --design-dir <design> --chip-gds <chip_in_cp8d_frame.gds> \
+    --token-gds <design>/OSxxxx.gds --design-name MyDesign --out-dir <design>/step14_tapeout
+#   optional: --pdk-root <cp8d open_pdks>  --pdk-kind cp8d
+```
+
+Which PDK is used: `--pdk-kind c1d|cp8d` if given; else the contents of `--pdk-root` (`sclc1d/` = C1D,
+`scl_cp8d/` = CP8D); else, when both PDKs are installed, the one whose library cells the chip GDS uses (so a C1D design
+still runs with C1D while `$PDK_ROOT` points to CP8D, and the other way round). `--status` / `--form-only` use the PDK of
+the last full run. The GUI fills the PDK_ROOT field the same way.
+
+What differs for CP8D:
+
+| | C1D (1.2 um) | CP8D (0.8 um) |
+|---|---|---|
+| library GDS (compared cell by cell) | `sclc1d/digital_c1d/gds/core_c1d.gds`, `io_c1d.gds` | `scl_cp8d/libs.ref/digital_cp8d/gds/std_cells_cp8d.gds`, `pads_cp8d.gds`, `CORNER.gds` |
+| pad frames | `<pdk>/../PadFrame_C1D/pad_frame_gds/frame<N>mmx<N>mm.gds` | `Padframe_database/pad_frame_gds/frame<N>mmx<N>mm.gds`, searched up to 5 folders above PDK_ROOT (or `--frame-gds`) |
+| frame logo cell (layer-999 box inside) | `OS_SCL_logo` | `OS_SCL_logo$1` |
+| SCL DRC deck | `.../drc/c1d_drc.drc` | `scl_cp8d/libs.tech/klayout/tech/drc/drc.lydrc` (`cp8d_drc.drc` in the same folder has the same rules); run as `klayout -b -r drc.lydrc -rd input=... -rd top_cell=... -rd report1=...`, its report is KLayout XML (lyrdb) |
+| release name on the form | `SCL_C1D_PDK_<date>` | `SCL_CP8D_PDK_v1` (searched above PDK_ROOT) |
+| texts | "SCL C1D (1.2 um CMOS)", technology node "SCL 1.2 µm" | "SCL CP8D (0.8 um CMOS)", "SCL 0.8 µm" |
+| supplementary via-over-poly deck | run (internal) | not run (written for the C1D reference document) |
+
+Helpers: `apply_scl_frame.py` (`silicon-token-gds-frame`) and `padframe_log.py` (`silicon-token-gds-padlog`, the
+**Build** button) know the C1D frames and pads only; for a CP8D chip put it in the CP8D frame in your flow and give the
+pad-frame log yourself (without one, form section 6 gives the package text and asks you to fill in the pin details
+by hand).
+
+Unchanged: the Silicon No. block rules (one top cell = Silicon No., one 999/0 box, placed unchanged as `<SN>_SN`), the
+0.005 um grid, dbu 0.001 um, 1-5 mm dies, the 999 limit of 2 polygons (CP8D deck lines 111-142), file names, MD5 and the
+form sections. Pads of the frame (SPAD00, ASPAD00, PVDD01, PVSS01) may be replaced by other `pads_cp8d` pads (e.g. OTPD02);
+the frame check accepts that. As with C1D, the CP8D deck reports items inside the frame logo `OS_SCL_logo$1` (the bare
+`frame5mmx5mm.gds` gives the same 214 items + 2 guideline flags); they are listed in their own column.

@@ -145,8 +145,12 @@ def main():
         else:
             slots[str(i.cplx_trans)] = (name, i.cplx_trans)
     chip_pads = []
+    chip_logos = []                                         # the chip's own copy of the SCL logo: the frame brings it
     for i in top.each_inst():
         name = ly.cell(i.cell_index).name
+        if name == "OS_SCL_logo":
+            chip_logos.append(i)
+            continue
         if name in io_names:
             if i.is_regular_array() or i.size() != 1:
                 problems.append(f"pad {name} placed as an array - not supported")
@@ -170,6 +174,35 @@ def main():
         used[key] = name
         (kept if slots[key][0] == name else replaced).append((key, slots[key][0], name))
     empty = [k for k in slots if k not in used]
+    if chip_logos and not same_geometry(ly.cell("OS_SCL_logo"), ly, fr.cell("OS_SCL_logo"), fr):
+        problems.append("cell OS_SCL_logo in the chip differs from the SCL logo of the frame (edited logo)")
+    moved_logos = [str(i.cplx_trans) for i in chip_logos if logo is None or str(i.cplx_trans) != str(logo.cplx_trans)]
+    logo_regions = []                                       # geometry of the chip's own logo copies (removed below)
+    for i in chip_logos:
+        for k, r in regions(ly.cell("OS_SCL_logo"), ly, True).items():
+            logo_regions.append((k, r.transformed(i.cplx_trans)))
+    # frame positions the chip left empty get the frame's own pad (the standard frame is used complete). The chip must
+    # not have shapes there that would touch that pad (e.g. a supply strap run through the empty slot to the ring);
+    # shapes identical to the frame's own shapes (its rings) are fine.
+    fown = regions(ft, fr, False)
+    pad_cells = {n for n, _ in chip_pads}
+    for key in empty:
+        fname, tr = slots[key]
+        for (L_, D_), pr in regions(io.cell(fname), io, True).items():
+            if L_ in (28, 40, 999) or pr.is_empty():
+                continue
+            li = ly.find_layer(L_, D_)
+            if li is None:
+                continue
+            it = top.begin_shapes_rec_touching(li, pr.transformed(tr).bbox())
+            it.unselect_cells([ly.cell(n).cell_index() for n in pad_cells if ly.cell(n)])
+            hit = (pya.Region(it) & pr.transformed(tr)) - fown.get((L_, D_), pya.Region())
+            if not hit.is_empty():
+                d = tr.disp
+                problems.append(f"chip shapes on {L_}/{D_} ({hit.area() * dbu * dbu:.1f} um2 at {hit.bbox().to_dtype(dbu)}) "
+                                f"lie on the {fname} pad of the unused frame position ({d.x * dbu:.3f}, {d.y * dbu:.3f}); "
+                                "the standard frame has a pad there - remove these shapes (e.g. a strap through the "
+                                "empty slot) from the chip first")
     if problems:
         say("CANNOT APPLY THE FRAME:")
         for p in problems:
@@ -229,6 +262,8 @@ def main():
         fc.insert(pya.CellInstArray(c.cell_index(), tr))
     for name, inst in chip_pads:
         inst.delete()
+    for inst in chip_logos:
+        inst.delete()
     top.insert(pya.CellInstArray(fc.cell_index(), pya.Trans()))
     ly.write(a.out)
 
@@ -238,6 +273,9 @@ def main():
     for key, was, now in sorted(replaced, key=lambda r: r[0]):
         say(f"    {was:8s} -> {now:8s} at {key}")
     say(f"  frame positions without a chip pad (frame pad kept, unused): {len(empty)}")
+    if chip_logos:
+        say(f"  chip's own SCL logo copies removed (the frame cell has the logo at {logo.cplx_trans if logo else '-'}): "
+            f"{len(chip_logos)}" + (f"; MOVED from the SCL position, was at {', '.join(moved_logos)}" if moved_logos else ""))
     if a.snap_pad_pins:
         say(f"  off-grid pin shapes on pad metal snapped to the {a.grid} um grid: {len(snapped)}")
         for info, old, new in snapped:
@@ -261,6 +299,12 @@ def main():
             snap_zone[(L, D)] = snap_zone.get((L, D), pya.Region()) + pya.Region(bx)
     for k, r in regions(fr.cell("OS_SCL_logo"), fr, True).items():
         extra[k] = extra.get(k, pya.Region()) + r.transformed(logo.cplx_trans) if logo is not None else extra.get(k)
+    for k, r in logo_regions:                                # the chip's own logo copies (removed)
+        extra[k] = extra.get(k, pya.Region()) + r
+    for key in empty:                                        # frame pads on positions the chip left empty
+        fname, tr = slots[key]
+        for k, r in regions(io.cell(fname), io, True).items():
+            extra[k] = extra.get(k, pya.Region()) + r.transformed(tr)
     bad = []
     for k in set(regions(ot, out, True)) | set(regions(ogt, org, True)):
         li_o, li_g = out.find_layer(*k), org.find_layer(*k)
@@ -275,7 +319,7 @@ def main():
         say("SELF-CHECK: FAIL - geometry changed outside the frame's own shapes and the logo: " + ", ".join(bad))
         write_report(a, rep)
         return 1
-    say("SELF-CHECK: PASS - every layer equals the input plus only the frame's own shapes and the SCL logo")
+    say("SELF-CHECK: PASS - every layer equals the input plus only the frame's own shapes, the SCL logo and the frame pads on unused positions")
     say("NEXT: run the SCL DRC deck on the output, then the tape-out tool with --chip-gds " + a.out)
     write_report(a, rep)
     return 0
