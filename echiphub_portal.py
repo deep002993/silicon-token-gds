@@ -374,7 +374,7 @@ def tapeout_values(design_dir, out_dir):
         "drc_rule_filename": "c1d_drc.drc (SCL C1D DRC rules)",
         "drc_rule_version": f"{d['deck']['version']} ({d['deck']['date']})",
         "die_width_mm": f"{n} mm", "die_height_mm": f"{n} mm",
-        "silicon_block_x": f"{blk[0]:g}", "silicon_block_y": f"{blk[1]:g}",
+        "silicon_block_x": stg.block_mm(blk[0]), "silicon_block_y": stg.block_mm(blk[1]),   # the form asks for mm
         "gds_filename": base + ".gds", "gds_size_bytes": str(os.path.getsize(gds)), "gds_md5": stg.md5_of(gds),
         "pdk_name_version": rel, "standard_cell_used": "Yes", "standard_cell_external_library": "None",
         "io_library_used": "Yes", "io_external_library": "None", "cob_package_details": cob,

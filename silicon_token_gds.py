@@ -60,7 +60,7 @@ except ImportError:
              + os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_deps.sh") + " --install")
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOL_VERSION = "2.13 (2026-12-03, portable, C1D 1.2 um + CP8D 0.8 um)"
+TOOL_VERSION = "2.13.1 (2026-12-04, portable, C1D 1.2 um + CP8D 0.8 um)"
 
 
 # Every PDK-specific name, path and text of the tool. "c1d" (SCL 1.2 um C1D) is the original behaviour and the
@@ -344,6 +344,11 @@ class Run:
     @property
     def failed(self):
         return [c for c in self.checks if c["status"] == "FAIL"]
+
+
+def block_mm(v_um):
+    """a coordinate in um as mm text for the echiphub tape-out form (it asks for mm): 64 -> '0.064', 4839 -> '4.839'"""
+    return f"{round(float(v_um) / 1000.0, 6):g}"
 
 
 def md5_of(path):
@@ -1365,6 +1370,7 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
     size = os.path.getsize(gds)
     md5 = md5_of(gds)
     um = lambda v: f"{v:g}"
+    mm = lambda v: block_mm(v)
     row = lambda i, item, name, ver: f"  {i:<3}{item:<18}{name:<38}{ver}"
     rw = max(11, len(PDK["core"]) + 2)              # C1D: 11 (core_c1d / io_c1d)
     lrow = lambda i, item, ref, used, out: f"  {i:<3}{item:<23}{ref:<{rw}}{used:<6}{out}"
@@ -1451,10 +1457,11 @@ def write_form_prefill(d, out_dir, gds, design_dir=None):
           f"    X max                        : {um(bb[2])}",
           f"    Y max                        : {um(bb[3])}",
           f"    Die size                     : {um((bb[2] - bb[0]) / 1000)} mm x {um((bb[3] - bb[1]) / 1000)} mm",
-          "  Coordinates of silicon number block, bottom left (um)",
-          f"    X                            : {um(blk[0])}",
-          f"    Y                            : {um(blk[1])}",
-          f"    (block box {um(blk[0])},{um(blk[1])} - {um(blk[2])},{um(blk[3])} um, cell {sn}_SN, R0, mag 1)",
+          "  Coordinates of silicon number block, bottom left (mm - the unit the echiphub form asks for)",
+          f"    X (mm)                       : {mm(blk[0])}    ({um(blk[0])} um)",
+          f"    Y (mm)                       : {mm(blk[1])}    ({um(blk[1])} um)",
+          f"    (block box {mm(blk[0])},{mm(blk[1])} - {mm(blk[2])},{mm(blk[3])} mm = {um(blk[0])},{um(blk[1])} - "
+          f"{um(blk[2])},{um(blk[3])} um, cell {sn}_SN, R0, mag 1)",
           "  GDSII file",
           f"    GDSII file (choose file)     : {os.path.join(out_dir, 'submission', base + '.gds')}",
           f"    GDSII file name              : {base}.gds",
@@ -1615,7 +1622,8 @@ def write_signed_form(d, out_dir, gds, design_dir, signature):
          rows([("Die width (mm)", g((bb[2] - bb[0]) / 1000)), ("Die height (mm)", g((bb[3] - bb[1]) / 1000)),
                ("X min / Y min (µm)", f"{g(bb[0])} / {g(bb[1])}"), ("X max / Y max (µm)", f"{g(bb[2])} / {g(bb[3])}"),
                ("Die size", f"{g((bb[2] - bb[0]) / 1000)} mm × {g((bb[3] - bb[1]) / 1000)} mm"),
-               ("Silicon No. block, bottom left (µm)", f"X = {g(blk[0])},  Y = {g(blk[1])}"),
+               ("Silicon No. block, bottom left (mm)", f"X = {block_mm(blk[0])},  Y = {block_mm(blk[1])}   "
+                                                        f"(= {g(blk[0])} / {g(blk[1])} µm)"),
                ("GDSII file name", f"{base}.gds"), ("GDSII file size (bytes)", size),
                ("GDSII MD5 checksum", md5)]).replace("×", r"$\times$"),
          r"\end{tabularx}",

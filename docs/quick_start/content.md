@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Tool | Silicon Token GDS 2.13 (window mode) |
+| Tool | Silicon Token GDS 2.13.1 (window mode) |
 | Time | about 15 minutes (the DRC check alone takes 2–5 minutes) |
 | You get | the 4 files to upload on echiphub |
 

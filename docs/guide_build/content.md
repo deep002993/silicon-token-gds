@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Tool | silicon_token_gds (GUI + command line) |
-| Version | 2.13 (3 December 2026) |
+| Version | 2.13.1 (4 December 2026) |
 | Author | Deepak, Sr. VLSI Engineer, NIELIT CoE |
 | Works on | Ubuntu 22.04 / 24.04, native or WSL2 on Windows |
 | Needs | the SCL C1D (1.2 µm) or CP8D (0.8 µm) PDK, a finished chip in the SCL pad frame |
@@ -369,6 +369,8 @@ Use the result buttons:
 1. Press **Project info (sec. 2)** and write the short project description (introduction, frequency,
    application). The tool saves it in `step14_tapeout/project_info.json`.
 2. Press **Form prefill**. Copy each value into the matching field of the echiphub form (sections 1–9).
+   The Silicon No. block coordinates (section 4) are given in **mm**, the unit the form asks for, with
+   the µm values in brackets.
 3. When you finish section 9, echiphub offers `Tapeout_Submission_OS0162.docx`. Download it into your
    design folder.
 
